@@ -5,11 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useLanguageStore } from '@/store/language'
-import { isFreemiumTrialActive, isSubscribed, useAuthStore } from '@/store/auth'
-import { useFreemiumStore } from '@/store/freemium'
-import { useConfigStore } from '@/store/config'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
+import { useAuthStore } from '@/store/auth'
 import { Pagination } from '@/components/ui/pagination'
 import { PageLoading } from '@/components/ui/page-loading'
 import NoPlanBanner from '@/components/plan/NoPlanBanner'
@@ -50,16 +46,11 @@ export function GameCatalog({
   const [catalog, setCatalog] = useState<DetectiveCatalog | null>(null)
   const [error, setError] = useState('')
   const [noPlan, setNoPlan] = useState(false)
-  const [paywall, setPaywall] = useState(false)
   const [busy, setBusy] = useState(false)
   const [page, setPage] = useState(0)
   const [retry, setRetry] = useState(0)
   const operation = useRef<AbortController | null>(null)
   const pending = useRef<string | null>(null)
-  const blocked = useRef(false)
-  const quotaWasAvailable = useRef(false)
-  const quotaRecoveryAttempted = useRef(false)
-  const accessRecoveryVersion = useRef(0)
   const languageCode = language?.code
 
   useEffect(() => {
@@ -67,84 +58,12 @@ export function GameCatalog({
   }, [languageCode])
 
   useEffect(() => {
-    quotaRecoveryAttempted.current = false
-    const initial = useFreemiumStore.getState().status
-    quotaWasAvailable.current =
-      !!initial && (initial.trial_active || initial.games_remaining > 0)
-    const sameScope = () => {
-      const context = useLanguageStore.getState()
-      const plan = context.userLanguages.find((item) => item.is_active)?.plan
-      return (
-        useAuthStore.getState().sessionVersion === sessionVersion &&
-        context.activeLanguage?.code === languageCode &&
-        plan?.id === planId &&
-        plan?.cefr_level === level &&
-        !context.isSwitching &&
-        !context.needsRefresh
-      )
-    }
-    const recover = () => {
-      if (!sameScope()) return
-      ++accessRecoveryVersion.current
-      if (blocked.current) {
-        // A positive advisory transition permits one new authoritative catalog read.
-        blocked.current = false
-        quotaRecoveryAttempted.current = true
-        setRetry((value) => value + 1)
-      }
-    }
-    const unsubscribe = [
-      useFreemiumStore.subscribe((state, previous) => {
-        if (
-          !sameScope() ||
-          state.status === previous.status ||
-          state.lastFetch === 0 ||
-          !state.status
-        )
-          return
-        const available =
-          state.status.trial_active || state.status.games_remaining > 0
-        const recovered = available && !quotaWasAvailable.current
-        quotaWasAvailable.current = available
-        if (!available) quotaRecoveryAttempted.current = false
-        if (recovered) recover()
-      }),
-      useAuthStore.subscribe((state, previous) => {
-        if (
-          (state.user?.subscription_status !==
-            previous.user?.subscription_status &&
-            isSubscribed(state.user, true)) ||
-          (state.user?.freemium_trial_ends_at !==
-            previous.user?.freemium_trial_ends_at &&
-            isFreemiumTrialActive(state.user, true))
-        )
-          recover()
-      }),
-      useConfigStore.subscribe((state, previous) => {
-        if (
-          (!state.stripeEnabled && previous.stripeEnabled) ||
-          (state.freemiumTrialEnabled &&
-            !previous.freemiumTrialEnabled &&
-            isFreemiumTrialActive(
-              useAuthStore.getState().user,
-              state.stripeEnabled
-            ))
-        )
-          recover()
-      }),
-    ]
-    return () => unsubscribe.forEach((stop) => stop())
-  }, [sessionVersion, languageCode, planId, level, gameType])
-
-  useEffect(() => {
     const controller = new AbortController()
-    const recoveryVersion = accessRecoveryVersion.current
     operation.current?.abort()
     operation.current = controller
     setCatalog(null)
     setBusy(false)
     pending.current = null
-    blocked.current = false
     const cancel = () => {
       controller.abort()
       operation.current?.abort()
@@ -167,7 +86,6 @@ export function GameCatalog({
     async function load() {
       setError('')
       setNoPlan(false)
-      setPaywall(false)
       try {
         if (!languageCode || needsRefresh) {
           const loaded = await useLanguageStore
@@ -181,26 +99,7 @@ export function GameCatalog({
           `/${gameType}?skip=${page * 10}`,
           { signal: controller.signal }
         )
-        if (current()) {
-          if (
-            data.limited &&
-            data.quota.remaining <= 0 &&
-            recoveryVersion !== accessRecoveryVersion.current
-          ) {
-            setRetry((value) => value + 1)
-            return
-          }
-          blocked.current = data.limited && data.quota.remaining <= 0
-          if (!blocked.current) quotaRecoveryAttempted.current = false
-          else if (!quotaRecoveryAttempted.current) {
-            // The catalog can contradict an older positive global snapshot.
-            // Arm one reconciliation, but do not rearm a conflicting retry:
-            // catalog 0 -> status 3 -> catalog 0 -> status 3 must terminate.
-            quotaWasAvailable.current = false
-          }
-          setCatalog(data)
-          void useFreemiumStore.getState().fetchStatus(true)
-        }
+        if (current()) setCatalog(data)
       } catch (e) {
         if (!current()) return
         if (e instanceof GameRequestError && e.status === 404) setNoPlan(true)
@@ -225,7 +124,6 @@ export function GameCatalog({
   async function start(mode: GameMode) {
     if (!catalog || busy || switching || pending.current) return
     const controller = new AbortController()
-    const recoveryVersion = accessRecoveryVersion.current
     operation.current?.abort()
     operation.current = controller
     const current = () => {
@@ -264,24 +162,9 @@ export function GameCatalog({
       if (!current()) return
       if (e instanceof GameRequestError && e.status < 500 && e.status !== 408) {
         pending.current = null
-        if (
-          e.status === 402 &&
-          (e.code === 'freemium_exhausted' ||
-            e.code === 'subscription_required')
-        ) {
-          if (recoveryVersion !== accessRecoveryVersion.current) {
-            setRetry((value) => value + 1)
-            return
-          }
-          blocked.current = true
-          quotaWasAvailable.current = false
-          quotaRecoveryAttempted.current = false
-          setPaywall(true)
-          void useFreemiumStore.getState().fetchStatus(true)
-        } else
-          setError(
-            e.status === 409 ? t('contextChanged') : common('errorMessage')
-          )
+        setError(
+          e.status === 409 ? t('contextChanged') : common('errorMessage')
+        )
       } else {
         // The POST may have committed. Recover by identity, never create another game automatically.
         router.push(`/games/${gamePath}/${id}`)
@@ -329,10 +212,6 @@ export function GameCatalog({
       )}
       {catalog && (
         <>
-          <FreemiumQuotaBanner feature="games" />
-          {(paywall || (catalog.limited && catalog.quota.remaining === 0)) && (
-            <PaywallBanner feature="games" />
-          )}
           <div className="grid gap-3 sm:grid-cols-3">
             {(['review', 'prepare', 'free'] as const).map((mode) => (
               <section
@@ -356,13 +235,7 @@ export function GameCatalog({
                 )}
                 <button
                   className="fl-btn-primary"
-                  disabled={
-                    busy ||
-                    paywall ||
-                    switching ||
-                    !catalog.modes[mode].available ||
-                    (catalog.limited && catalog.quota.remaining === 0)
-                  }
+                  disabled={busy || switching || !catalog.modes[mode].available}
                   onClick={() => void start(mode)}
                 >
                   {busy ? common('loading') : common('start')}

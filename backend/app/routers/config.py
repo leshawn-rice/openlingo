@@ -1,7 +1,7 @@
 """Public configuration endpoint.
 
 Returns runtime flags the frontend needs to decide UI behaviour
-(e.g. whether to show the pricing/billing section).
+(e.g. registration, TTS voices, and maintenance state).
 No sensitive information is exposed.
 """
 
@@ -46,16 +46,9 @@ async def get_config(
     return {
         "analytics_enabled": analytics_service.enabled,
         "allow_registration": settings.ALLOW_REGISTRATION,
-        "stripe_enabled": settings.STRIPE_ENABLED,
-        "stripe_trial_days": settings.STRIPE_TRIAL_DAYS,
-        "freemium_trial_enabled": settings.FREEMIUM_TRIAL_ENABLED,
         "tts_provider": settings.TTS_PROVIDER,
         "openai_tts_voice": settings.OPENAI_TTS_VOICE,
         "gemini_tts_voice": settings.GEMINI_TTS_VOICE,
         "maintenance_mode": maintenance_mode,
-        "price_monthly": settings.PRICE_MONTHLY,
-        "price_yearly": settings.PRICE_YEARLY,
-        "total_price_monthly": settings.TOTAL_PRICE_MONTHLY,
-        "total_price_yearly": settings.TOTAL_PRICE_YEARLY,
         "dashboard_banner": public_banner,
     }

@@ -1,5 +1,4 @@
 import { apiFetch } from '@/lib/api'
-import { getFreemiumAccessFailure } from '@/lib/freemium-access'
 
 export type GameMode = 'review' | 'prepare' | 'free'
 export interface Challenge {
@@ -34,8 +33,6 @@ export interface DetectiveCatalog {
   target_language: string
   level: string
   modes: Record<GameMode, { available: boolean; reason: string | null }>
-  quota: { remaining: number; limit: number }
-  limited: boolean
   history: Omit<DetectiveSession, 'challenges'>[]
   total: number
 }
@@ -65,7 +62,6 @@ export async function gameRequest<T>(
   })
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null)
-    const access = getFreemiumAccessFailure(res.status, body, 'games')
     const detail =
       body && typeof body === 'object'
         ? (body as { detail?: unknown }).detail
@@ -78,13 +74,7 @@ export async function gameRequest<T>(
       : 0
     throw new GameRequestError(
       res.status,
-      access === 'exhausted'
-        ? 'freemium_exhausted'
-        : access === 'unavailable'
-          ? 'freemium_unavailable'
-          : res.status !== 402 && typeof detail === 'string'
-            ? detail
-            : 'unavailable',
+      typeof detail === 'string' ? detail : 'unavailable',
       Number.isFinite(seconds) ? seconds : 0
     )
   }

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from random import SystemRandom
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -31,7 +31,6 @@ from app.schemas.games import (
     VocabularyPairAnswer,
     VocabularyPairsContent,
 )
-from app.services.freemium_service import is_freemium_trial_active
 from app.services.llm_adapter import LLMResponseError, LLMTimeoutError, llm_adapter
 from app.services.progress_rewards import award_progress_reward
 from app.services.progress_service import lock_progress_plan, update_daily_progress
@@ -43,7 +42,6 @@ from app.services.prompts.games import (
     vocabulary_pairs_prompt,
     vocabulary_pairs_review_prompt,
 )
-from app.services.subscription_service import is_subscribed
 from app.utils.db import db_session
 
 logger = logging.getLogger(__name__)
@@ -76,33 +74,6 @@ async def expire_generations(db: AsyncSession, user_id: int, now: datetime) -> N
             GameAdmission.deadline <= now,
         )
         .values(status="released")
-    )
-
-
-async def game_quota(db: AsyncSession, user_id: int, now: datetime | None = None) -> dict:
-    now = now or now_utc()
-    used = await db.scalar(
-        select(func.count())
-        .select_from(GameAdmission)
-        .where(
-            GameAdmission.user_id == user_id,
-            GameAdmission.date == now.date(),
-            or_(
-                GameAdmission.status == "consumed",
-                and_(
-                    GameAdmission.status == "reserved",
-                    GameAdmission.deadline > now,
-                ),
-            ),
-        )
-    )
-    limit = settings.FREEMIUM_GAMES_DAILY
-    return {"remaining": max(0, limit - used), "limit": limit}
-
-
-def limited_access(user: User) -> bool:
-    return not is_subscribed(user, settings.STRIPE_ENABLED) and not is_freemium_trial_active(
-        user.freemium_trial_ends_at
     )
 
 
@@ -322,10 +293,6 @@ async def create_game(
         db.add(request)
         await db.commit()
         return active, False
-    limited = limited_access(user)
-    quota = await game_quota(db, user.id, now)
-    if limited and quota["remaining"] == 0:
-        raise HTTPException(402, {"reason": "freemium_exhausted", "feature": "games", **quota})
     context = await source_context(db, plan, body.mode, game_type)
     if not context["sources"]:
         raise HTTPException(409, context["reason"])
@@ -351,16 +318,17 @@ async def create_game(
     await db.flush()
     request.session_id = session.id
     db.add(request)
-    if limited:
-        db.add(
-            GameAdmission(
-                id=session.id,
-                user_id=user.id,
-                date=now.date(),
-                status="reserved",
-                deadline=deadline,
-            )
+    # The admission tracks the generation lifecycle and tombstones the request ID
+    # so a consumed request cannot be replayed after its plan is deleted.
+    db.add(
+        GameAdmission(
+            id=session.id,
+            user_id=user.id,
+            date=now.date(),
+            status="reserved",
+            deadline=deadline,
         )
+    )
     await db.commit()
     return session, True
 

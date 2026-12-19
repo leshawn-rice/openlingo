@@ -1,5 +1,11 @@
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -58,7 +64,10 @@ describe('versioned VAD lifecycle patch installer', () => {
   })
 
   it('rejects an unexpected dependency version before modifying either package', () => {
-    writeFileSync(packageFile(1, 'package.json'), JSON.stringify({ version: '0.0.38' }))
+    writeFileSync(
+      packageFile(1, 'package.json'),
+      JSON.stringify({ version: '0.0.38' })
+    )
     const original = contents()
 
     expect(() => patchInstalledVad(fixture)).toThrow('expected 0.0.37')
@@ -69,7 +78,10 @@ describe('versioned VAD lifecycle patch installer', () => {
     'rejects unexpected %s package contents without overwriting them',
     (state) => {
       if (state === 'patched') patchInstalledVad(fixture)
-      writeFileSync(packageFile(1), `${readFileSync(packageFile(1), 'utf8')}\n// unexpected edit\n`)
+      writeFileSync(
+        packageFile(1),
+        `${readFileSync(packageFile(1), 'utf8')}\n// unexpected edit\n`
+      )
       const original = contents()
 
       expect(() => patchInstalledVad(fixture)).toThrow('unexpected contents')

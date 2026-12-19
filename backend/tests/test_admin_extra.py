@@ -18,9 +18,6 @@ async def test_admin_overview_stats_base_counts(client, admin_user, test_user):
     assert data["users_total"] == 2
     assert data["users_active"] == 2
     assert data["users_inactive"] == 0
-    assert data["subscriptions_active"] == 0
-    assert data["subscriptions_trialing"] == 0
-    assert data["subscriptions_past_due"] == 0
     assert data["feedback_total"] == 0
     assert data["feedback_pending"] == 0
     assert data["feedback_bug_pending"] == 0
@@ -31,7 +28,7 @@ async def test_admin_overview_stats_base_counts(client, admin_user, test_user):
 async def test_admin_overview_stats_counts_operational_signals(
     client, admin_user, test_user, db_session
 ):
-    """Overview stats count subscriptions and feedback triage signals."""
+    """Overview stats count users and feedback triage signals."""
     from datetime import datetime, timezone
 
     from app.core.security import hash_password
@@ -42,29 +39,26 @@ async def test_admin_overview_stats_counts_operational_signals(
     admin, admin_headers = admin_user
     user, _ = test_user
 
-    user.subscription_status = "active"
     db_session.add(
         User(
-            username="trial-stats-user",
-            email="trial-stats-user@test.com",
-            display_name="Trial Stats User",
+            username="second-stats-user",
+            email="second-stats-user@test.com",
+            display_name="Second Stats User",
             hashed_password=hash_password("pass1234"),
             role="user",
             native_language="es",
             is_active=True,
-            subscription_status="trialing",
         )
     )
     db_session.add(
         User(
-            username="past-due-stats-user",
-            email="past-due-stats-user@test.com",
-            display_name="Past Due Stats User",
+            username="inactive-stats-user",
+            email="inactive-stats-user@test.com",
+            display_name="Inactive Stats User",
             hashed_password=hash_password("pass1234"),
             role="user",
             native_language="es",
             is_active=False,
-            subscription_status="past_due",
         )
     )
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -117,9 +111,6 @@ async def test_admin_overview_stats_counts_operational_signals(
     assert data["users_total"] == 4
     assert data["users_active"] == 3
     assert data["users_inactive"] == 1
-    assert data["subscriptions_active"] == 1
-    assert data["subscriptions_trialing"] == 1
-    assert data["subscriptions_past_due"] == 1
     assert data["feedback_total"] == 3
     assert data["feedback_pending"] == 2
     assert data["feedback_bug_pending"] == 1

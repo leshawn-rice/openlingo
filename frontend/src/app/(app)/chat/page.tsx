@@ -6,20 +6,11 @@ import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 import { Trash2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
-import {
-  getFreemiumAccessFailure,
-  useFreemiumAccessRecovery,
-} from '@/lib/freemium-access'
 import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { AudioPlayer } from '@/components/ui/AudioPlayer'
-import { MaintenanceGate } from '@/components/billing/MaintenanceBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { useFreemiumStore } from '@/store/freemium'
-import { useConfigStore } from '@/store/config'
-import { isSubscribed, isFreemiumTrialActive } from '@/store/auth'
+import { MaintenanceGate } from '@/components/MaintenanceBanner'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 import { PageLoading } from '@/components/ui/page-loading'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
@@ -27,7 +18,6 @@ import { ChatMarkdown } from '@/components/chat/ChatMarkdown'
 import { AuthAvatarImage } from '@/components/AuthAvatarImage'
 import { MemorySavedToast } from '@/components/memory/MemorySavedToast'
 import { useTransientToast } from '@/hooks/useTransientToast'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
 import { readSseData } from '@/lib/sse'
 import LinguAvatar from '@/components/lingu/LinguAvatar'
 
@@ -108,26 +98,6 @@ function ChatContent() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const targetLanguageCode = activeLanguage?.code ?? 'en-GB'
-
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const fetchFreemium = useFreemiumStore((s) => s.fetchStatus)
-  const decrementFreemium = useFreemiumStore((s) => s.decrement)
-  const { accessDenied, reportAccessDenied } = useFreemiumAccessRecovery('chat')
-  const { freemiumTrialActive } = useTrialStatus()
-  const freemiumExhausted =
-    accessDenied ||
-    (stripeEnabled &&
-      !isSubscribed(user, stripeEnabled) &&
-      !freemiumTrialActive &&
-      freemiumStatus &&
-      freemiumStatus.chat_remaining <= 0)
-
-  useEffect(() => {
-    if (stripeEnabled && !isSubscribed(user, stripeEnabled)) {
-      fetchFreemium()
-    }
-  }, [stripeEnabled, user, fetchFreemium])
 
   const scrollBottom = useCallback(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -376,19 +346,7 @@ function ChatContent() {
 
       if (!res.ok) {
         let message = t('errorMessage')
-        if (res.status === 402) {
-          const body: unknown = await res.json().catch(() => null)
-          if (!current()) return
-          const access = getFreemiumAccessFailure(res.status, body, 'chat')
-          // Admission failed before persistence. Retain the draft, not a phantom turn.
-          setMessages((previous) => previous.slice(0, -1))
-          setInput(text)
-          if (access === 'exhausted') {
-            reportAccessDenied()
-            return
-          }
-          if (access === 'unavailable') message = tCommon('errorMessage')
-        } else if (res.status === 429) {
+        if (res.status === 429) {
           const data = await res.json().catch(() => ({}))
           if (!current()) return
           if (
@@ -440,13 +398,6 @@ function ChatContent() {
         }
         if (data.done) {
           streamCompleted = true
-          if (
-            !isSubscribed(user, stripeEnabled) &&
-            !isFreemiumTrialActive(user, stripeEnabled) &&
-            useAuthStore.getState().sessionVersion === sessionVersion
-          ) {
-            decrementFreemium('chat_remaining')
-          }
           void loadConversations()
         }
         if (data.memory_updated) showMemoryToast()
@@ -618,8 +569,6 @@ function ChatContent() {
             ) : null}
           </div>
 
-          <FreemiumQuotaBanner feature="chat" />
-
           {/* Messages */}
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
             {historyPending ? (
@@ -755,41 +704,37 @@ function ChatContent() {
 
           {/* Input */}
           <div className="border-fl-border bg-fl-bg shrink-0 border-t px-4 py-4">
-            {freemiumExhausted ? (
-              <PaywallBanner feature="chat" compact />
-            ) : (
-              <>
-                <div className="flex gap-2">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' || e.shiftKey) return
-                      // Safari can clear isComposing before the IME confirmation keydown.
-                      const { isComposing, keyCode } = e.nativeEvent
-                      if (isComposing || keyCode === 229) return
-                      void sendMessage()
-                    }}
-                    disabled={sending || historyUnavailable}
-                    placeholder={t('placeholder')}
-                    className="bg-fl-surface border-fl-border text-fl-fg placeholder:text-fl-border-2 focus:border-fl-border-2 flex-1 border px-4 py-3 font-mono text-base transition-colors focus:outline-none disabled:opacity-40"
-                  />
-                  <button
-                    onClick={sendMessage}
-                    disabled={sending || !input.trim() || historyUnavailable}
-                    aria-busy={sending}
-                    className="fl-btn-primary"
-                  >
-                    {sending ? t('sending') : t('send')}
-                  </button>
-                </div>
-                <p className="text-fl-hint text-fl-border-2 mt-2 font-mono tracking-wide">
-                  {t('enterToSend')}
-                </p>
-              </>
-            )}
+            <>
+              <div className="flex gap-2">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.shiftKey) return
+                    // Safari can clear isComposing before the IME confirmation keydown.
+                    const { isComposing, keyCode } = e.nativeEvent
+                    if (isComposing || keyCode === 229) return
+                    void sendMessage()
+                  }}
+                  disabled={sending || historyUnavailable}
+                  placeholder={t('placeholder')}
+                  className="bg-fl-surface border-fl-border text-fl-fg placeholder:text-fl-border-2 focus:border-fl-border-2 flex-1 border px-4 py-3 font-mono text-base transition-colors focus:outline-none disabled:opacity-40"
+                />
+                <button
+                  onClick={sendMessage}
+                  disabled={sending || !input.trim() || historyUnavailable}
+                  aria-busy={sending}
+                  className="fl-btn-primary"
+                >
+                  {sending ? t('sending') : t('send')}
+                </button>
+              </div>
+              <p className="text-fl-hint text-fl-border-2 mt-2 font-mono tracking-wide">
+                {t('enterToSend')}
+              </p>
+            </>
           </div>
         </div>
 

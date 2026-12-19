@@ -188,24 +188,8 @@ async def test_clear_all_memories(client, test_user_with_plan, db_session):
 
 
 @pytest.mark.asyncio
-async def test_memories_require_subscription(client, test_user_with_plan):
-    """Memories endpoint is accessible in self-hosted mode (STRIPE_ENABLED=false)."""
-    # In the test environment STRIPE_ENABLED defaults to false, so require_subscription
-    # lets every authenticated user through. The endpoint must return 200.
-    _user, headers = test_user_with_plan
-    response = await client.get("/api/memories", headers=headers)
-    assert response.status_code == 200
-    assert "memories" in response.json()
-
-
-@pytest.mark.asyncio
-async def test_memory_management_available_without_stripe_subscription(
-    client, test_user_with_plan, monkeypatch
-):
-    """Users can control stored personal context regardless of subscription."""
-    from app.core import config as _cfg
-
-    monkeypatch.setattr(_cfg.settings, "STRIPE_ENABLED", True)
+async def test_memory_management_available_to_any_user(client, test_user_with_plan):
+    """Users can always control their stored personal context."""
     _user, headers = test_user_with_plan
     response = await client.get("/api/memories", headers=headers)
     assert response.status_code == 200

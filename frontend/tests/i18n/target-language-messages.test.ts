@@ -8,10 +8,16 @@ describe.each(SUPPORTED_LOCALES)('target language messages in %s', (locale) => {
     for (const language of TARGET_LANGUAGE_CATALOG) {
       expect(messages.targetLanguages[language.code]?.trim()).toBeTruthy()
       expect(messages.targetLanguages[language.iso639]?.trim()).toBeTruthy()
-      expect(messages.targetLanguages[`${language.code}-description`]?.trim()).toBeTruthy()
-      expect(messages.landing.languageGreetings[language.code]?.trim()).toBeTruthy()
+      expect(
+        messages.targetLanguages[`${language.code}-description`]?.trim()
+      ).toBeTruthy()
+      expect(
+        messages.landing.languageGreetings[language.code]?.trim()
+      ).toBeTruthy()
     }
-    expect(messages.targetLanguages['pt-BR']).not.toBe(messages.targetLanguages['pt-PT'])
+    expect(messages.targetLanguages['pt-BR']).not.toBe(
+      messages.targetLanguages['pt-PT']
+    )
     expect(messages.landing.languageGreetings['pt-BR']).toBe('Oi!')
     expect(messages.landing.languageGreetings['nl-NL']).toBe('Hallo!')
     expect(messages.landing.languageGreetings['ru-RU']).toBe('Привет!')

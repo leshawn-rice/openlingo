@@ -111,7 +111,9 @@ describe('SUPPORTED_TARGET_LANGUAGES', () => {
     expect(
       SUPPORTED_TARGET_LANGUAGES.filter((l) => l.iso639 === 'ro')
     ).toHaveLength(1)
-    expect(SUPPORTED_TARGET_LANGUAGES.filter((l) => l.iso639 === 'nl')).toHaveLength(1)
+    expect(
+      SUPPORTED_TARGET_LANGUAGES.filter((l) => l.iso639 === 'nl')
+    ).toHaveLength(1)
     expect(
       SUPPORTED_TARGET_LANGUAGES.filter((l) => l.iso639 === 'ru')
     ).toHaveLength(1)
@@ -196,21 +198,24 @@ describe('TARGET_LANGUAGE_CATALOG', () => {
     expect(getLanguageByCode('ru-RU')?.romanization).toBeUndefined()
   })
 
-  it.each(['sv-SE', 'SV-se', 'sv-se'])('resolves Swedish metadata for %s', (code) => {
-    expect(getLanguageByCode(code)).toEqual({
-      code: 'sv-SE',
-      name: 'Svenska',
-      nameEn: 'Swedish',
-      flagPath: '/flags/sweden.jpg',
-      iso639: 'sv',
-      script: 'latin',
-      fontClass: 'font-target-latin',
-      usesWordSpacing: true,
-    })
-    expect(getTargetLanguageTextClass(code)).toContain('font-target-latin')
-    expect(getTargetLanguageTextClass(code)).toContain('leading-relaxed')
-    expect(getLanguageByCode('sv')).toBeUndefined()
-  })
+  it.each(['sv-SE', 'SV-se', 'sv-se'])(
+    'resolves Swedish metadata for %s',
+    (code) => {
+      expect(getLanguageByCode(code)).toEqual({
+        code: 'sv-SE',
+        name: 'Svenska',
+        nameEn: 'Swedish',
+        flagPath: '/flags/sweden.jpg',
+        iso639: 'sv',
+        script: 'latin',
+        fontClass: 'font-target-latin',
+        usesWordSpacing: true,
+      })
+      expect(getTargetLanguageTextClass(code)).toContain('font-target-latin')
+      expect(getTargetLanguageTextClass(code)).toContain('leading-relaxed')
+      expect(getLanguageByCode('sv')).toBeUndefined()
+    }
+  )
 
   it.each(['da-DK', 'DA-dk', 'da-dk'])(
     'resolves Danish metadata and Latin typography for %s',

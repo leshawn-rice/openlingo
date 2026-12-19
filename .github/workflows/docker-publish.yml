@@ -6,27 +6,54 @@ on:
       - main
   workflow_dispatch:
 
+# Deny everything by default; each job requests only what it needs.
+permissions: {}
+
+concurrency:
+  group: docker-publish-main
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ghcr.io/artcc/freelingo-backend
-  FRONTEND_IMAGE: ghcr.io/artcc/freelingo-frontend
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
-      short-sha: ${{ steps.sha.outputs.short-sha }}
+      short-sha: ${{ steps.meta.outputs.short-sha }}
+      backend-image: ${{ steps.meta.outputs.backend-image }}
+      frontend-image: ${{ steps.meta.outputs.frontend-image }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - id: sha
-        run: echo "short-sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          owner="${OWNER,,}"
+          {
+            echo "short-sha=$(git rev-parse --short HEAD)"
+            echo "backend-image=ghcr.io/${owner}/openlingo-backend"
+            echo "frontend-image=ghcr.io/${owner}/openlingo-frontend"
+          } >> "$GITHUB_OUTPUT"
 
-  build-backend:
+  build:
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
+        component:
+          - name: backend
+            context: ./backend
+            file: ./backend/Dockerfile
+          - name: frontend
+            context: .
+            file: ./frontend/Dockerfile
         arch:
           - runs-on: ubuntu-24.04
             platform: linux/amd64
@@ -35,109 +62,63 @@ jobs:
             platform: linux/arm64
             suffix: arm64
     runs-on: ${{ matrix.arch.runs-on }}
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build and push backend
-        uses: docker/build-push-action@v7
+      - name: Build and push ${{ matrix.component.name }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
+          context: ${{ matrix.component.context }}
+          file: ${{ matrix.component.file }}
           push: true
           provenance: false
           platforms: ${{ matrix.arch.platform }}
+          # Repository variable (Settings → Secrets and variables → Actions → Variables).
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
           tags: |
-            ${{ env.BACKEND_IMAGE }}:latest-${{ matrix.arch.suffix }}
-            ${{ env.BACKEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-${{ matrix.arch.suffix }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            ${{ needs.prepare.outputs[format('{0}-image', matrix.component.name)] }}:latest-${{ matrix.arch.suffix }}
+            ${{ needs.prepare.outputs[format('{0}-image', matrix.component.name)] }}:${{ needs.prepare.outputs.short-sha }}-${{ matrix.arch.suffix }}
+          cache-from: type=gha,scope=${{ matrix.component.name }}-${{ matrix.arch.suffix }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component.name }}-${{ matrix.arch.suffix }}
 
-  build-frontend:
-    needs: prepare
+  merge:
+    needs: [prepare, build]
     strategy:
       fail-fast: false
       matrix:
-        arch:
-          - runs-on: ubuntu-24.04
-            platform: linux/amd64
-            suffix: amd64
-          - runs-on: ubuntu-24.04-arm
-            platform: linux/arm64
-            suffix: arm64
-    runs-on: ${{ matrix.arch.runs-on }}
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Build and push frontend
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./frontend/Dockerfile
-          push: true
-          provenance: false
-          platforms: ${{ matrix.arch.platform }}
-          tags: |
-            ${{ env.FRONTEND_IMAGE }}:latest-${{ matrix.arch.suffix }}
-            ${{ env.FRONTEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-${{ matrix.arch.suffix }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  merge-backend:
-    needs: [prepare, build-backend]
+        component: [backend, frontend]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       packages: write
     steps:
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
-      - name: Merge backend manifests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Merge ${{ matrix.component }} manifests
+        env:
+          IMAGE: ${{ needs.prepare.outputs[format('{0}-image', matrix.component)] }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short-sha }}
         run: |
-          docker buildx imagetools create -t ${{ env.BACKEND_IMAGE }}:latest \
-            ${{ env.BACKEND_IMAGE }}:latest-amd64 \
-            ${{ env.BACKEND_IMAGE }}:latest-arm64
-          docker buildx imagetools create -t ${{ env.BACKEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }} \
-            ${{ env.BACKEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-amd64 \
-            ${{ env.BACKEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-arm64
-
-  merge-frontend:
-    needs: [prepare, build-frontend]
-    runs-on: ubuntu-24.04
-    permissions:
-      packages: write
-    steps:
-      - uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
-      - name: Merge frontend manifests
-        run: |
-          docker buildx imagetools create -t ${{ env.FRONTEND_IMAGE }}:latest \
-            ${{ env.FRONTEND_IMAGE }}:latest-amd64 \
-            ${{ env.FRONTEND_IMAGE }}:latest-arm64
-          docker buildx imagetools create -t ${{ env.FRONTEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }} \
-            ${{ env.FRONTEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-amd64 \
-            ${{ env.FRONTEND_IMAGE }}:${{ needs.prepare.outputs.short-sha }}-arm64
+          docker buildx imagetools create -t "$IMAGE:latest" \
+            "$IMAGE:latest-amd64" \
+            "$IMAGE:latest-arm64"
+          docker buildx imagetools create -t "$IMAGE:$SHORT_SHA" \
+            "$IMAGE:$SHORT_SHA-amd64" \
+            "$IMAGE:$SHORT_SHA-arm64"

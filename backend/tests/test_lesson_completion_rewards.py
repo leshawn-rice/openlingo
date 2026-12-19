@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -126,10 +125,6 @@ async def test_complete_awards_eligible_milestones_once(
     plan_id, lesson_id = plan.id, lesson.id
     original_completed_at = lesson.completed_at
     original_competencies = await competencies(db_session)
-    access = AsyncMock()
-    usage = AsyncMock()
-    monkeypatch.setattr(lessons_router, "check_subscription_or_freemium_access", access)
-    monkeypatch.setattr("app.services.freemium_service.maybe_record_freemium_usage", usage)
 
     response = await client.post(f"/api/lessons/{lesson_id}/complete", headers=headers)
     assert response.status_code == 200
@@ -174,7 +169,6 @@ async def test_complete_awards_eligible_milestones_once(
         )
     ).all() == saved_progress
     assert len((await db_session.scalars(select(ProgressReward))).all()) == len(expected)
-    assert access.await_count == usage.await_count == (0 if already_completed else 1)
 
 
 @pytest.mark.parametrize("already_completed", [False, True])
@@ -233,8 +227,6 @@ async def test_completion_and_milestone_rewards_roll_back_together(
         return result
 
     monkeypatch.setattr(lessons_router, "reward_plan_completion", fail_after_level_award)
-    usage = AsyncMock()
-    monkeypatch.setattr("app.services.freemium_service.maybe_record_freemium_usage", usage)
     with pytest.raises(RuntimeError, match="milestone persistence failed"):
         await client.post(f"/api/lessons/{lesson.id}/complete", headers=headers)
     await db_session.rollback()
@@ -245,4 +237,3 @@ async def test_completion_and_milestone_rewards_roll_back_together(
     progress = (await db_session.scalars(select(Progress))).all()
     assert sum(row.xp_earned for row in progress) == (20 if already_completed else 0)
     assert await competencies(db_session) == original_competencies
-    usage.assert_not_awaited()

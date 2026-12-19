@@ -23,10 +23,16 @@ it('reorders the sections when the interface language changes', () => {
       <AdminNav />
     </NextIntlClientProvider>
   )
-  const labels = () => screen.getAllByRole('link').map((link) => link.textContent)
+  const labels = () =>
+    screen.getAllByRole('link').map((link) => link.textContent)
   const view = render(nav('es', es.admin))
   expect(labels()).toEqual([
-    'Analíticas', 'Feedback', 'Marketing', 'Reseñas', 'Sistema', 'Usuarios',
+    'Analíticas',
+    'Feedback',
+    'Marketing',
+    'Reseñas',
+    'Sistema',
+    'Usuarios',
   ])
   expect(screen.getByRole('link', { current: 'page' })).toHaveAttribute(
     'href',
@@ -34,6 +40,11 @@ it('reorders the sections when the interface language changes', () => {
   )
   view.rerender(nav('de', de.admin))
   expect(labels()).toEqual([
-    'Benutzer', 'Bewertungen', 'Feedback', 'Marketing', 'Nutzungsanalyse', 'System',
+    'Benutzer',
+    'Bewertungen',
+    'Feedback',
+    'Marketing',
+    'Nutzungsanalyse',
+    'System',
   ])
 })

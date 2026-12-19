@@ -33,9 +33,9 @@ import { trackBrowserEvent } from '@/lib/analytics'
 const STEPS = [
   { id: 'step1', icon: Sparkles, gesture: 'saludo' },
   { id: 'step2', icon: BookOpen },
-  { id: 'step3', icon: MessageSquare, premium: true },
+  { id: 'step3', icon: MessageSquare },
   { id: 'step4', icon: Layers },
-  { id: 'step5', icon: Headphones, premium: true },
+  { id: 'step5', icon: Headphones },
   { id: 'step6', icon: Gamepad2, gesture: 'animando' },
   { id: 'step7', icon: Check, gesture: 'celebracion' },
 ] as const
@@ -45,7 +45,6 @@ export default function OnboardingTour() {
   const tNav = useTranslations('nav')
   const tGames = useTranslations('games')
   const locale = useLocale()
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
   const [visible, setVisible] = useState(false)
   const analyticsEnabled = useConfigStore((s) => s.analyticsEnabled)
   const tourRecorded = useRef(false)
@@ -136,7 +135,7 @@ export default function OnboardingTour() {
     >
       <div className="border-fl-border flex shrink-0 items-center justify-between gap-4 border-b px-5 py-4 md:px-8">
         <span className="font-code text-sm font-bold tracking-widest uppercase">
-          FreeLingo
+          OpenLingo
         </span>
         <div className="flex items-center gap-4">
           <span
@@ -156,9 +155,6 @@ export default function OnboardingTour() {
             <p className="text-fl-accent flex items-center gap-2 text-xs font-semibold tracking-widest uppercase">
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {t(`${current.id}.label`)}
-              {stripeEnabled && 'premium' in current && (
-                <span aria-label="Premium">★</span>
-              )}
             </p>
             <ModalTitle
               ref={titleRef}

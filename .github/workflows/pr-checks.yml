@@ -1,0 +1,153 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+  # Lets the upstream-sync workflow run these checks on its branch: pull requests opened with
+  # GITHUB_TOKEN do not trigger pull_request workflows.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: openlingo_ci
+          POSTGRES_PASSWORD: openlingo_ci
+          POSTGRES_DB: openlingo_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openlingo_ci -d openlingo_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+          cache: 'pip'
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/constraints.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install pip==26.2.2
+          python -m pip install -r requirements.txt
+
+      - name: Validate migrations on PostgreSQL
+        env:
+          DATABASE_URL: 'postgresql+asyncpg://openlingo_ci:openlingo_ci@localhost:5432/openlingo_ci'
+          SECRET_KEY: ci-secret-key
+        run: |
+          python - <<'PY'
+          from alembic import command
+          from alembic.config import Config
+
+          config = Config("alembic.ini")
+          config.set_main_option("script_location", "alembic")
+          command.upgrade(config, "head")
+          PY
+
+      - name: Run backend tests
+        env:
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TEST_POSTGRES_URL: 'postgresql+asyncpg://openlingo_ci:openlingo_ci@localhost:5432/openlingo_ci'
+          SECRET_KEY: ci-secret-key
+        run: pytest -v
+
+  frontend-checks:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up npm
+        run: npm install -g npm@11.20.0
+
+      - name: Show Node.js and npm versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend lint
+        run: npm run lint
+
+      - name: Run frontend type check
+        run: npx --no-install tsc --noEmit
+
+      - name: Run frontend tests
+        run: npm run test:run
+
+  reuse:
+    name: REUSE compliance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint licensing metadata
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+  fork-guard:
+    name: Fork guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check billing, branding, and migration invariants
+        run: python3 scripts/fork-guard.py

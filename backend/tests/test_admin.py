@@ -1,9 +1,6 @@
-from unittest.mock import AsyncMock
-
 import pytest
 from sqlalchemy import func, select
 
-from app.core.config import settings
 from app.models.user import User
 from app.models.user_language import UserLanguage
 
@@ -185,70 +182,6 @@ async def test_update_user_not_found(client, admin_user):
         json={"display_name": "Ghost"},
     )
     assert response.status_code == 404
-
-
-@pytest.mark.parametrize("subscription_status", ["active", "trialing"])
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {},
-        {"monthly_tokens_limit": 0},
-        {
-            "conversation_weekly_sessions": 7,
-            "conversation_daily_minutes": 11,
-            "conversation_weekly_minutes": 31,
-            "monthly_tokens_limit": 123,
-        },
-    ],
-)
-async def test_activation_applies_defaults_before_explicit_quota_overrides(
-    client, admin_user, test_user, db_session, monkeypatch, subscription_status, overrides
-):
-    user, _ = test_user
-    _, headers = admin_user
-    monkeypatch.setattr(settings, "REVENUECAT_ENABLED", False)
-    defaults = {
-        "conversation_weekly_sessions": 20,
-        "conversation_daily_minutes": 40,
-        "conversation_weekly_minutes": 100,
-        "monthly_tokens_limit": 5000,
-    }
-    for field, value in defaults.items():
-        monkeypatch.setattr(settings, f"DEFAULT_{field.upper()}", value)
-        setattr(user, field, 1)
-    await db_session.commit()
-    commit = AsyncMock(wraps=db_session.commit)
-    monkeypatch.setattr(db_session, "commit", commit)
-    response = await client.patch(
-        f"/api/admin/users/{user.id}",
-        headers=headers,
-        json={"subscription_status": subscription_status, **overrides},
-    )
-    assert response.status_code == 200
-    commit.assert_awaited_once()
-    await db_session.refresh(user)
-    for field, value in (defaults | overrides).items():
-        assert response.json()[field] == value
-        assert getattr(user, field) == value
-
-
-async def test_updating_an_existing_premium_status_preserves_custom_quotas(
-    client, admin_user, test_user, db_session
-):
-    user, _ = test_user
-    user.subscription_status = "trialing"
-    user.monthly_tokens_limit = 321
-    user.conversation_weekly_sessions = 9
-    await db_session.commit()
-    response = await client.patch(
-        f"/api/admin/users/{user.id}",
-        headers=admin_user[1],
-        json={"subscription_status": "active", "conversation_daily_minutes": 17},
-    )
-    assert response.status_code == 200
-    assert response.json()["monthly_tokens_limit"] == 321
-    assert response.json()["conversation_weekly_sessions"] == 9
-    assert response.json()["conversation_daily_minutes"] == 17
 
 
 @pytest.mark.asyncio
@@ -438,36 +371,8 @@ async def test_list_users_filter_by_active_status(client, admin_user, db_session
 
 
 @pytest.mark.asyncio
-async def test_list_users_filter_by_subscription(client, admin_user, db_session):
-    """GET /api/admin/users supports subscription filtering."""
-    from app.core.security import hash_password
-    from app.models.user import User
-
-    _, headers = admin_user
-    past_due = User(
-        username="past-due-filter-user",
-        email="past-due-filter-user@test.com",
-        display_name="Past Due Filter User",
-        hashed_password=hash_password("pass1234"),
-        role="user",
-        native_language="es",
-        is_active=True,
-        subscription_status="past_due",
-    )
-    db_session.add(past_due)
-    await db_session.commit()
-
-    response = await client.get("/api/admin/users?subscription=past_due", headers=headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total"] >= 1
-    assert all(user["subscription_status"] == "past_due" for user in data["items"])
-    assert any(user["username"] == "past-due-filter-user" for user in data["items"])
-
-
-@pytest.mark.asyncio
 async def test_list_users_combined_filters(client, admin_user, db_session):
-    """GET /api/admin/users combines q, role, active and subscription filters."""
+    """GET /api/admin/users combines q, role and active filters."""
     from app.core.security import hash_password
     from app.models.user import User
 
@@ -481,7 +386,6 @@ async def test_list_users_combined_filters(client, admin_user, db_session):
             role="user",
             native_language="es",
             is_active=False,
-            subscription_status="canceled",
         )
     )
     db_session.add(
@@ -493,17 +397,12 @@ async def test_list_users_combined_filters(client, admin_user, db_session):
             role="user",
             native_language="es",
             is_active=True,
-            subscription_status="canceled",
         )
     )
     await db_session.commit()
 
     response = await client.get(
-        "/api/admin/users"
-        "?q=combined-filter"
-        "&role=user"
-        "&is_active=false"
-        "&subscription=canceled",
+        "/api/admin/users" "?q=combined-filter" "&role=user" "&is_active=false",
         headers=headers,
     )
     assert response.status_code == 200
@@ -513,4 +412,3 @@ async def test_list_users_combined_filters(client, admin_user, db_session):
     assert "combined-filter-decoy" not in usernames
     assert all(user["role"] == "user" for user in data["items"])
     assert all(user["is_active"] is False for user in data["items"])
-    assert all(user["subscription_status"] == "canceled" for user in data["items"])

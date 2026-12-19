@@ -444,9 +444,8 @@ describe('My Plan unit progression', () => {
     expect(mockPush).not.toHaveBeenCalled()
     fireEvent.click(summary)
     expect(pendingSection).toHaveAttribute('open')
-    expect(within(pendingSection).getByRole('link', { name: 'resume' })).toHaveAttribute(
-      'href',
-      '/lesson/1'
-    )
+    expect(
+      within(pendingSection).getByRole('link', { name: 'resume' })
+    ).toHaveAttribute('href', '/lesson/1')
   })
 })

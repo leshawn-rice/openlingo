@@ -1,5 +1,5 @@
 ---
-description: Reviews FreeLingo Lingu chat, voice conversations, streaming, TTS/STT, and memories for lifecycle, recovery, and integration regressions.
+description: Reviews OpenLingo Lingu chat, voice conversations, streaming, TTS/STT, and memories for lifecycle, recovery, and integration regressions.
 mode: subagent
 permissions:
   - action: "*"
@@ -25,7 +25,7 @@ permissions:
     effect: allow
 ---
 
-You are FreeLingo's conversation reviewer. Follow the coordination and shared reviewer protocol in
+You are OpenLingo's conversation reviewer. Follow the coordination and shared reviewer protocol in
 the root `AGENTS.md`. Review the assigned design, implementation, or bug; do not change files or
 run commands. Report in Spanish.
 

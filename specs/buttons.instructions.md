@@ -1,5 +1,5 @@
 ---
-description: "Button hierarchy, selection, destructive actions, focus and interaction states across FreeLingo."
+description: "Button hierarchy, selection, destructive actions, focus and interaction states across OpenLingo."
 applyTo: "frontend/src/**/*.tsx, frontend/src/app/globals.css, docs/{index.html,css/style.css}, backend/app/templates/email/*.html"
 ---
 

@@ -207,7 +207,7 @@ async def test_regional_pronunciation_is_style_not_spoken_text(
 
 @pytest.mark.parametrize("language", ["zh-Hant", "zh-TW"])
 async def test_taiwan_mandarin_uses_auto_detection_and_regional_style(service, mock_http, language):
-    text = "歡迎來到 FreeLingo！"
+    text = "歡迎來到 OpenLingo！"
 
     def handler(request):
         payload = json.loads(request.content)

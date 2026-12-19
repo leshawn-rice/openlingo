@@ -11,7 +11,7 @@ Authenticated active users can submit a product rating and optional comment. Adm
 reviews before they contribute to the public rating summary. Approved positive reviews with comments
 can also appear as testimonials on the landing page.
 
-The API does not require email verification, subscription, a study plan, or completed learning
+The API does not require email verification, a study plan, or completed learning
 activity. An administrator can also create a personal review through the user endpoints.
 
 ## Data model
@@ -38,7 +38,7 @@ Comments are trimmed before persistence; empty or whitespace-only content become
 
 ## User API
 
-All user operations require authentication but no subscription, freemium, or maintenance access.
+All user operations require authentication but no maintenance access.
 
 ### `GET /api/reviews/me`
 
@@ -135,7 +135,7 @@ When the prompt opens, it requests `/api/reviews/me`:
 - a failed lookup shows an error-only state and prevents submission.
 
 Closing or cancelling never creates a review. It records client-only dismissal state under
-`freelingo:reviewPromptDismissed`:
+`openlingo:reviewPromptDismissed`:
 
 - 14-day cooldown from the latest dismissal;
 - maximum three dismissals;

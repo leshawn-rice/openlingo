@@ -12,7 +12,7 @@ import {
 } from '@/lib/reviews'
 import type { ReviewAdmin } from '@/types/api'
 
-const DISMISS_KEY = 'freelingo:reviewPromptDismissed'
+const DISMISS_KEY = 'openlingo:reviewPromptDismissed'
 
 export function getReviewPromptDismissal(): {
   count: number

@@ -9,19 +9,22 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () =>
-    (key: string, values?: Record<string, string | number>) =>
+  useTranslations:
+    () => (key: string, values?: Record<string, string | number>) =>
       values?.content ? `${key}: ${values.content}` : key,
 }))
 vi.mock('next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
+  default: ({
+    children,
+    href,
+  }: {
+    children: React.ReactNode
+    href: string
+  }) => <a href={href}>{children}</a>,
 }))
 vi.mock('@/lib/memories', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/memories')>(
-    '@/lib/memories'
-  )
+  const actual =
+    await vi.importActual<typeof import('@/lib/memories')>('@/lib/memories')
   return { ...actual, ...mocks }
 })
 

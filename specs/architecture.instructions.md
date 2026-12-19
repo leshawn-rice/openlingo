@@ -7,14 +7,14 @@ applyTo: "backend/**, frontend/**, messages/**, docker-compose*.yml"
 
 ## System boundary
 
-FreeLingo is a monorepo containing a FastAPI backend and a Next.js App Router frontend. PostgreSQL is
+OpenLingo is a monorepo containing a FastAPI backend and a Next.js App Router frontend. PostgreSQL is
 the durable application store and Redis holds expiring operational state such as refresh tokens,
 rate-limit buckets, invitations, quotas, and generation locks.
 
 The backend owns business logic, persistence, authorization, and every external integration. The
-frontend communicates only with FreeLingo backend endpoints, directly or through Next.js proxy
+frontend communicates only with OpenLingo backend endpoints, directly or through Next.js proxy
 handlers for chat streaming, TTS, STT, conversation warmup, and tour narration. It must not call LLM,
-speech, email, or billing providers directly.
+speech, or email providers directly.
 
 ## Repository boundaries
 
@@ -40,7 +40,7 @@ Backend and frontend implementation detail belongs in `architecture-backend.inst
 Users may learn multiple languages simultaneously. `UserLanguage` identifies the active language and
 links it to an optional active plan. Study plans own lessons, progress, competencies, flashcards, and
 learning attempts. Conversations are scoped by target language. Account profile, settings,
-subscription, quotas, conversation limits, and memories remain global per user.
+quotas, conversation limits, and memories remain global per user.
 
 Resource-owned operations derive language and progress ownership from the persisted study plan or
 resource relationship. Mutable client language state is never authoritative for authorization or
@@ -94,9 +94,9 @@ a plan; resource-owned REST STT cannot.
 
 ## Runtime access
 
-Stripe billing is optional. When disabled, self-hosted access is unrestricted by subscription and
-freemium policy. When enabled, backend dependencies distinguish consumable actions from read-only
-history access. Maintenance mode is also backend-enforced.
+There is no billing, subscription, or freemium tier: every authenticated user can use every feature,
+subject to per-user usage quotas and rate limits. Maintenance mode is backend-enforced. See
+`quotas-maintenance.instructions.md`.
 
 Public runtime config exposes presentation-safe flags only. Secrets and provider configuration remain
 server-side.
@@ -107,7 +107,7 @@ server-side.
 - `multi-language.instructions.md`: language lifecycle and isolation.
 - `study-plan.instructions.md`: plan, lesson, progress, and competency lifecycle.
 - `speech-services.instructions.md` and `voice-conversation.instructions.md`: speech contracts.
-- `subscriptions-freemium.instructions.md`: access, quotas, and maintenance.
+- `quotas-maintenance.instructions.md`: access, quotas, and maintenance.
 - `database-models.instructions.md`, `services.instructions.md`, and
   `api-endpoints.instructions.md`: backend contracts.
 - `testing.instructions.md`: validation architecture and commands.

@@ -61,10 +61,9 @@ describe('Games no-plan presentation', () => {
       await screen.findByRole('heading', { name: 'noPlanTitle' })
     ).toBeVisible()
     expect(screen.getAllByRole('link')).toHaveLength(1)
-    expect(screen.getByRole('link', { name: 'startAssessment' })).toHaveAttribute(
-      'href',
-      '/assessment'
-    )
+    expect(
+      screen.getByRole('link', { name: 'startAssessment' })
+    ).toHaveAttribute('href', '/assessment')
     expect(apiFetch).toHaveBeenCalledWith('/api/languages', expect.anything())
   })
 
@@ -164,10 +163,9 @@ describe('Games no-plan presentation', () => {
         await screen.findByRole('heading', { name: 'noPlanTitle' })
       ).toBeVisible()
       expect(screen.queryByText('rules')).not.toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'startAssessment' })).toHaveAttribute(
-        'href',
-        '/assessment'
-      )
+      expect(
+        screen.getByRole('link', { name: 'startAssessment' })
+      ).toHaveAttribute('href', '/assessment')
       await waitFor(() =>
         expect(gameRequest).toHaveBeenCalledWith(path, expect.anything())
       )

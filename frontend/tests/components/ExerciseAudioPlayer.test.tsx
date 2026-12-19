@@ -354,10 +354,7 @@ describe('ExerciseAudioPlayer lifecycle', () => {
     expectReleased(oldAudio, 'blob:1')
     expect(screen.getByRole('button', { name: 'listen' })).toBeEnabled()
     expect(screen.queryByText('100s')).not.toBeInTheDocument()
-    expect(screen.getByRole('slider')).toHaveAttribute(
-      'aria-valuenow',
-      '0'
-    )
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '0')
     await play()
     expect(apiFetch.mock.calls[1][0]).toBe('/api/listening/audio/43')
     expect(firstCallback).toHaveBeenCalledTimes(1)
@@ -370,10 +367,7 @@ describe('ExerciseAudioPlayer lifecycle', () => {
     })
     expect(screen.getByRole('button', { name: 'ariaPause' })).toBeEnabled()
     expect(screen.queryByText('audioError')).not.toBeInTheDocument()
-    expect(screen.getByRole('slider')).toHaveAttribute(
-      'aria-valuenow',
-      '0'
-    )
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '0')
     expect(audios[1].pause).not.toHaveBeenCalled()
   })
 
@@ -713,7 +707,9 @@ describe('ExerciseAudioPlayer lesson TTS', () => {
     const transfer = deferred<Blob>()
     vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(config.promise))
     apiFetch.mockReturnValueOnce(synthesis.promise)
-    const { unmount } = render(<ExerciseAudioPlayer exerciseId={42} tts={tts} />)
+    const { unmount } = render(
+      <ExerciseAudioPlayer exerciseId={42} tts={tts} />
+    )
     await listen()
     await act(async () => vi.advanceTimersByTimeAsync(19_000))
     await act(async () =>

@@ -1,5 +1,5 @@
 ---
-description: "Current-state specification for the FreeLingo platform core: account entry, authentication, onboarding, placement boundary, dashboard, text tutoring, baseline progress, authenticated shell, i18n, and runtime configuration."
+description: "Current-state specification for the OpenLingo platform core: account entry, authentication, onboarding, placement boundary, dashboard, text tutoring, baseline progress, authenticated shell, i18n, and runtime configuration."
 applyTo: "backend/app/core/**, backend/app/routers/{auth,assessment,chat,config,progress,flashcards}.py, backend/app/services/{assessment,progress_service,flashcard_sm2,llm_adapter}.py, frontend/src/app/(auth)/**, frontend/src/app/(app)/layout.tsx, frontend/src/app/(app)/{dashboard,chat,flashcards,settings}/**, frontend/src/components/settings/**, frontend/src/app/api/chat/**, frontend/src/{store,lib,i18n}/**, messages/*.json"
 ---
 
@@ -7,12 +7,12 @@ applyTo: "backend/app/core/**, backend/app/routers/{auth,assessment,chat,config,
 
 ## Purpose and boundaries
 
-FreeLingo coordinates account creation, onboarding, CEFR placement, study-plan entry, learning
+OpenLingo coordinates account creation, onboarding, CEFR placement, study-plan entry, learning
 activity, progress, flashcards, and tutoring through one authenticated application.
 
 This specification owns the cross-domain user journey, authentication/session contract, application
 shell, placement interaction, text tutor, and flashcard behavior. Detailed persistence, HTTP payloads,
-plan scheduling, speech, billing, resource/progress rules, memory, and language-context recovery belong
+plan scheduling, speech, quotas, resource/progress rules, memory, and language-context recovery belong
 to their linked specifications. Frontend component structure and shared presentation belong to
 `architecture-frontend.instructions.md`.
 
@@ -38,20 +38,23 @@ When false, public signup actions lead to Login or are hidden, and `/register` w
 `invite` query parameter shows the localized closed-registration message and a Login action. Any
 supplied invite opens the existing form; only the backend validates and consumes the token. Legal
 page links preserve the supplied invite so reading the terms or privacy policy does not lose it.
-Registration, Login, and registration-origin legal navigation also preserve an explicitly selected
-`monthly` or `yearly` plan. Other plan values are discarded; destinations are fixed internal routes.
-When true, the existing public signup journey and pricing plan selection remain available.
-Authenticated dashboard and checkout actions do not depend on this flag.
+Other query parameters are discarded; destinations are fixed internal routes.
+When true, the existing public signup journey remains available. Authenticated actions do not depend
+on this flag.
 
-Email-domain blocking runs before user creation. When enabled,
-`FIRST_USER_IS_ADMIN` assigns the first registered account the administrator role.
+Email-domain blocking runs before user creation. Registration always creates the `user` role.
+Administrators are created or changed only by operators with server access, through
+`python -m app.cli` (`create-admin`, `promote`, `demote`) in `backend/app/cli.py`. `create-admin`
+applies the registration validation rules, marks the account verified, and reads the password from a
+prompt or standard input, never from arguments or environment variables. `demote` refuses to remove
+the last administrator.
 
 Registration accepts account data and optional target language, creates the user, returns an access
 token, creates a refresh token in Redis, and sets the refresh token cookie. The frontend registration
 form does not select target language; it relies initially on backend default `en-GB` and redirects to
 onboarding.
 
-Registration offers a separate, optional, unchecked box for FreeLingo offers and important project
+Registration offers a separate, optional, unchecked box for OpenLingo offers and important project
 updates by email. Under Account and privacy (`/settings/account#privacy`), the signed-in user can
 see and change the account-wide preference. Toggling it saves immediately. A rejected change shows
 the last confirmed state; an uncertain result is reconciled by reading the profile. If the read
@@ -120,25 +123,16 @@ session identity before applying a pending renewal's success/failure, so an obso
 replace the profile, clear the newer session, or redirect it. Completing an old refresh does not clear
 the pending-request reference of a newer session.
 
-Account-scoped consumers must not publish state from an earlier authentication session. The freemium
-cache and quota reconciliation contract is defined in `subscriptions-freemium.instructions.md`.
+Account-scoped consumers must not publish state from an earlier authentication session.
 
-Avatar recovery, landing subscription checks, onboarding language/profile/checkout operations,
-pricing checkout, and billing-return restoration use the same refresh HTTP coordination.
+Avatar recovery and onboarding language/profile operations use the same refresh HTTP coordination.
 `restoreAccessToken` fills a missing access token
 only if its session is unchanged and its caller has not been cancelled; it preserves any token already
 published by another consumer. Ordinary restoration failures are handled by the caller; account
 conflicts always follow the shared session-invalidation rule.
 Avatar renewal failures fall back to the image placeholder. Avatar cache publication checks session
 identity after reading the blob, and obsolete completion cannot clear newer pending work.
-Landing subscription checks refresh before reading `/me`, including when the stored access token may
-have expired while browsing public pages. Navigation and pricing share the in-flight read for the
-current session; a later visit reads the profile again. After `/me` succeeds, its verified access
-token is kept in memory for subsequent billing actions without overwriting a newer token or session.
-Ordinary failures do not log out or redirect the visitor. An obsolete result cannot clear a newer
-request. Subscription display rules are defined in `subscriptions-freemium.instructions.md`.
-
-Login, conversation-trial profile refresh, billing confirmation, onboarding profile updates, and profile/
+Login, onboarding profile updates, and profile/
 conversation settings check session identity before publishing the returned user. Login and conversation
 profile requests are cancelled on unmount, including protection after response-body decoding. A successful
 HTTP response alone is not proof that its profile still belongs to the current client session.
@@ -159,10 +153,8 @@ loads the user, and requires the account to remain active.
 Email verification and password reset use independent Redis-backed tokens with their own expirations.
 
 Account deletion requires explicit confirmation and a successful backend response before local logout
-or navigation. Billing conflicts and provider-verification failures leave the session and confirmation
-available for recovery. Self-deletion is forbidden for administrators. The shared self/admin billing
-precondition is owned by `subscriptions-freemium.instructions.md` (Account deletion and billing);
-`api-endpoints.instructions.md` owns its error codes.
+or navigation. A failed deletion leaves the session and confirmation available for retry.
+Self-deletion is forbidden for administrators.
 
 ## Account onboarding
 
@@ -176,21 +168,15 @@ Onboarding is distinct from CEFR assessment.
 - `PATCH /api/auth/me` persists `target_language` and `learning_goals`, creating or activating the
   corresponding `UserLanguage`.
 - `learning_goals=null` means onboarding remains pending; an empty list is a completed choice.
-- Depending on runtime billing settings, onboarding may include freemium confirmation or Stripe
-  plan selection. An explicitly selected paid plan retains the plan-selection step even while the
-  initial freemium trial is active. Checkout requires a separate button click, and learners may
-  still continue to Dashboard without subscribing.
 - Completion navigates to Dashboard, not directly to assessment.
 
-Before saving the profile, onboarding restores a missing token and requires successfully loaded
-runtime configuration. A failed configuration read leaves the profile unsaved and offers Retry.
-The post-save destination uses the current loaded configuration rather than captured defaults.
-Unmounted or replaced-session operations cannot publish readiness, profile changes, or navigation.
-If checkout restoration requires returning to Login, the chosen monthly/yearly interval is preserved.
+Before saving the profile, onboarding restores a missing token. A failed save leaves the profile
+unsaved and offers Retry. Unmounted or replaced-session operations cannot publish readiness, profile
+changes, or navigation.
 
 The authenticated shell redirects users with null learning goals back to onboarding.
-After Login, a selected plan leads to onboarding for an unfinished account or `/settings/plan`
-for an onboarded account. The destination is chosen only after a successful, valid profile
+After Login, an unfinished account goes to onboarding and an onboarded account to its return
+destination or Dashboard. The destination is chosen only after a successful, valid profile
 read; a failed profile lookup shows a localized retryable error without inferring unfinished onboarding.
 
 ## Placement and plan boundary
@@ -198,10 +184,10 @@ read; a failed profile lookup shows a localized retryable error without inferrin
 Assessment is language-specific and separate from account onboarding.
 
 Assessment resolves the language context before loading a plan or question bank and retains that
-context for completion and voice-trial requests. `multi-language.instructions.md` owns the shared
+context for completion requests. `multi-language.instructions.md` owns the shared
 switching, invalidation, and recovery lifecycle. Completion recovery must not repeat plan creation.
-Voice-trial navigation requires reconciled context; a failed summary refresh retains the offer behind
-a recoverable error. An unreadable successful completion body recovers the existing plan through GET
+Navigation after completion requires reconciled context; a failed summary refresh shows a recoverable
+error. An unreadable successful completion body recovers the existing plan through GET
 instead of enabling another completion POST.
 
 - A complete beginner can choose A1 without the adaptive quiz.
@@ -239,7 +225,7 @@ The shell owns desktop/mobile navigation, active-language switching, private use
 email-verification notice, global loading indication, contact, Settings, logout, and conditional admin
 navigation.
 
-Client state is split across auth, config, freemium, language, loading, progress, and theme stores.
+Client state is split across auth, config, language, loading, progress, and theme stores.
 The loading store uses a request counter and completion state; API calls through `apiFetch` participate
 automatically. Page and section presentation, timing, and coordination with the top activity bar are
 owned by `architecture-frontend.instructions.md` (Page loading). Network activity alone never grants
@@ -290,7 +276,7 @@ coverage. `architecture-frontend.instructions.md` owns the shared overview and h
 
 `OnboardingTour` is a seven-screen introduction: Lingu's welcome, study plan, text/voice practice,
 flashcards, listening/reading, games, and a dashboard-oriented closing. Games names are examples of
-the growing catalog, not an exhaustive list. Games have no blanket Premium marker.
+the growing catalog, not an exhaustive list.
 
 - Copy and manual narration use the interface locale, independently of native or target language.
 - Lingu greets once, rests between interactions, speaks during audio playback, encourages on the
@@ -348,9 +334,7 @@ The chat audio button sends the original text and conversation ID to `/api/tts`.
 ownership and language, the backend derives spoken text from Markdown while preserving words,
 punctuation and block boundaries. Storage and streaming retain the original response.
 
-Sending is subject to maintenance, subscription/freemium access, and monthly token quota. Read-only
-conversation history can remain available when consumable chat quota is exhausted and the configured
-feature limit is nonzero.
+Sending is subject to maintenance and the monthly token quota. Conversation history remains readable.
 
 The first message can create its conversation. Prompt history uses at most the latest 30 messages.
 Voice conversations share the conversation list and are distinguished by source.
@@ -531,8 +515,8 @@ registrations, catalogs, native consumers, announcements, speech, compatibility,
 ## Runtime configuration
 
 Backend `Settings` and environment variables are private configuration. `/api/config` exposes only
-presentation-safe runtime data such as public-registration availability, billing flags/prices,
-freemium trial state, TTS presentation, maintenance state, and active announcement. Available
+presentation-safe runtime data such as public-registration availability, analytics availability,
+TTS presentation, maintenance state, and active announcement. Available
 target-language codes come from `/api/languages`, not public config.
 
 The frontend config store loads runtime state with conservative presentation defaults, including
@@ -552,7 +536,7 @@ Redis supports session rotation, invitations, rate limiting, quotas, and runtime
 - `study-plan.instructions.md` — plan and lesson lifecycle.
 - `learning-resources.instructions.md` — reference resources, progress detail, and level tests.
 - `target-language.instructions.md` and `multi-language.instructions.md` — language contracts.
-- `subscriptions-freemium.instructions.md` — access and maintenance.
+- `quotas-maintenance.instructions.md` — access and maintenance.
 - `memories.instructions.md` — tutor memory.
 - `speech-services.instructions.md` and `voice-conversation.instructions.md` — speech features.
 - `api-endpoints.instructions.md` and `database-models.instructions.md` — detailed contracts.

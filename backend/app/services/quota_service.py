@@ -55,7 +55,7 @@ def _seconds_until_midnight() -> int:
 # ── Public API ────────────────────────────────────────────────────────────────
 
 
-type VoiceTimeLimit = Literal["daily", "weekly", "freemium"]
+type VoiceTimeLimit = Literal["daily", "weekly"]
 
 
 @dataclass(frozen=True)

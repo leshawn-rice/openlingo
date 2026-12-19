@@ -58,7 +58,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/dashboard')
   vi.clearAllMocks()
   useAuthStore.setState({ accessToken: null, user: null })
-  useConfigStore.setState({ loaded: true, stripeEnabled: false })
+  useConfigStore.setState({ loaded: true })
   useLoadingStore.setState({ count: 0 })
   localStorage.setItem(TOUR_STORAGE_KEY, '1')
   localStorage.setItem('fl_cookie_consent', 'accepted')

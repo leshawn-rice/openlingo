@@ -17,9 +17,12 @@ vi.mock('@/i18n/catalog', () => ({
 }))
 
 function request(locale: string, document: string) {
-  return GET(new Request(`https://example.invalid/app/legal/${locale}/${document}`), {
-    params: Promise.resolve({ locale, document }),
-  })
+  return GET(
+    new Request(`https://example.invalid/app/legal/${locale}/${document}`),
+    {
+      params: Promise.resolve({ locale, document }),
+    }
+  )
 }
 
 function content(root: Element) {
@@ -41,31 +44,41 @@ describe('mobile legal documents', () => {
     }
   })
 
-  it.each(paths)('preserves the web text for $locale/$document', async ({
-    locale,
-    document,
-  }) => {
-    const response = await request(locale, document)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
-    expect(response.headers.get('content-language')).toBe(locale)
-    expect(response.headers.has('set-cookie')).toBe(false)
-    const parser = new DOMParser()
-    const app = parser.parseFromString(await response.text(), 'text/html')
-    expect(app.documentElement.lang).toBe(locale)
-    expect(app.querySelector('meta[name=robots]')?.getAttribute('content')).toContain('noindex')
-    expect(app.querySelector('a, nav, script, form, button, iframe')).toBeNull()
+  it.each(paths)(
+    'preserves the web text for $locale/$document',
+    async ({ locale, document }) => {
+      const response = await request(locale, document)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe(
+        'text/html; charset=utf-8'
+      )
+      expect(response.headers.get('content-language')).toBe(locale)
+      expect(response.headers.has('set-cookie')).toBe(false)
+      const parser = new DOMParser()
+      const app = parser.parseFromString(await response.text(), 'text/html')
+      expect(app.documentElement.lang).toBe(locale)
+      expect(
+        app.querySelector('meta[name=robots]')?.getAttribute('content')
+      ).toContain('noindex')
+      expect(
+        app.querySelector('a, nav, script, form, button, iframe')
+      ).toBeNull()
 
-    const Page = document === 'terms' ? TermsPage : PrivacyPage
-    const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale={locale} messages={await loadCatalog(locale)} timeZone="UTC">
-        <Page />
-      </NextIntlClientProvider>
-    )
-    const web = parser.parseFromString(html, 'text/html')
-    const article = web.querySelector('h1')!.parentElement!.parentElement!
-    expect(content(app.querySelector('main')!)).toEqual(content(article))
-  })
+      const Page = document === 'terms' ? TermsPage : PrivacyPage
+      const html = renderToStaticMarkup(
+        <NextIntlClientProvider
+          locale={locale}
+          messages={await loadCatalog(locale)}
+          timeZone="UTC"
+        >
+          <Page />
+        </NextIntlClientProvider>
+      )
+      const web = parser.parseFromString(html, 'text/html')
+      const article = web.querySelector('h1')!.parentElement!.parentElement!
+      expect(content(app.querySelector('main')!)).toEqual(content(article))
+    }
+  )
 
   it('rejects unknown languages and documents', async () => {
     expect((await request('unknown', 'terms')).status).toBe(404)

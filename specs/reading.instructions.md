@@ -1,6 +1,6 @@
 ---
-description: "Current-state specification for AI-generated Reading exercises: shared exercise pool, generation, attempts, scoring, replay, history, freemium access, word selection, and responsive frontend behavior."
-applyTo: "backend/app/models/reading.py, backend/app/schemas/reading.py, backend/app/services/reading_service.py, backend/app/routers/reading.py, backend/app/services/prompts/comprehension.py, frontend/src/app/(app)/reading/**, frontend/src/components/ui/exercise-generation-loading.tsx, frontend/src/components/ui/WordTooltip.tsx, frontend/src/components/ui/pagination.tsx, frontend/src/store/freemium.ts, messages/*.json"
+description: "Current-state specification for AI-generated Reading exercises: shared exercise pool, generation, attempts, scoring, replay, history, word selection, and responsive frontend behavior."
+applyTo: "backend/app/models/reading.py, backend/app/schemas/reading.py, backend/app/services/reading_service.py, backend/app/routers/reading.py, backend/app/services/prompts/comprehension.py, frontend/src/app/(app)/reading/**, frontend/src/components/ui/exercise-generation-loading.tsx, frontend/src/components/ui/WordTooltip.tsx, frontend/src/components/ui/pagination.tsx, messages/*.json"
 ---
 
 # Reading
@@ -106,7 +106,7 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `GET /api/reading/next`
 
 - Rate limit: `60/minute`.
-- Access: freemium read-only policy.
+- Access: authenticated user.
 - Returns immediately, including while a generation is active.
 - Available response includes passage, metadata, questions, and options.
 - It never includes correct answers.
@@ -120,14 +120,14 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `POST /api/reading/generate`
 
 - Rate limit: `5/minute`.
-- Access: freemium consuming-feature policy, without consuming quota at generation time.
+- Access: authenticated user; maintenance-gated.
 - Returns HTTP `202` with `status: "generating"`, whether this request acquired the lease or found
   generation already in progress; returns `status: "available"` when an exercise can already be used.
 
 ### `POST /api/reading/attempt`
 
 - Rate limit: `20/minute`.
-- Access: freemium consuming-feature policy.
+- Access: authenticated user; maintenance-gated.
 - Accepts `exercise_id`, exactly five answer entries, optional `replay`, and required
   `context: {study_plan_id, target_language, level}` captured when loading the exercise or history.
 - Resolves the authenticated user's active plan independently and compares all context fields before
@@ -159,7 +159,7 @@ content without regenerating the exercise. Structural checks validate the quote,
 ### `GET /api/reading/history`
 
 - Rate limit: `60/minute`.
-- Access: freemium read-only policy.
+- Access: authenticated user.
 - Defaults to `skip=0` and `limit=10`; the backend caps `limit` at 50.
 - Filters by user and the active plan's target language.
 - Returns newest attempts first with the full passage, exercise metadata, submitted answers, correct
@@ -184,34 +184,19 @@ A normal submission:
 4. Increments `view_count`.
 5. Records daily activity and credits XP through `update_daily_progress()` for that plan.
 6. Commits the attempt and progress together.
-7. Records freemium Reading use on a best-effort basis.
 
 Attempt persistence, reward keys, and daily-progress credit share one transaction. Zero-score attempts
-also record activity. Freemium usage is recorded
-afterward and does not roll back a successful attempt if Redis fails.
+also record activity.
 
 With `replay=true`, duplicate protection is skipped, a new history row is stored, score is calculated,
 and XP is 5 once per exercise/plan/UTC day if a prior-day attempt exists in that plan, otherwise zero.
-Replay still increments `view_count`, records activity, and consumes one freemium Reading use
-after a successful submission.
+Replay still increments `view_count` and records activity.
 
 The submission service captures `completed_at` once before awaiting database work. Its UTC date is
 reused for prior-day eligibility, reward source key, ledger date, and daily progress. Crossing midnight
 while waiting on queries or locks cannot move that attempt's credit or reopen the same day's reward.
 
-## Freemium and maintenance
-
-When Stripe is disabled, Reading is unrestricted by subscription or freemium quota. With Stripe
-enabled:
-
-- active/trialing subscribers and users in the no-card freemium trial have unrestricted access;
-- other users share the weekly Reading quota configured by `FREEMIUM_READING_WEEKLY` in
-  `backend/app/core/config.py` across all target languages and study plans;
-- generation and attempt endpoints require remaining quota;
-- next and history remain readable after quota exhaustion when the configured quota is greater than
-  zero;
-- a configured quota of zero blocks the feature for free users;
-- access rejection uses HTTP `402`, not `403`.
+## Maintenance
 
 Maintenance mode blocks Reading for non-admin users with HTTP `503`.
 
@@ -223,7 +208,7 @@ The Reading page keeps transient state locally. Its states are `loading`, `idle`
 - Exercise lookup, generation, and answer submission use the shared client contracts in
   `architecture-frontend.instructions.md` (Shared comprehension client). Language-switch recovery
   belongs to `multi-language.instructions.md`.
-- Idle state offers generation, history, quota information, or an inline paywall.
+- Idle state offers generation and history.
 - No-plan presentation uses the shared banner and confirmation rules in
   `architecture-frontend.instructions.md` (Shared comprehension client).
 - Generating state adds a delay warning after 15 seconds.
@@ -231,10 +216,6 @@ The Reading page keeps transient state locally. Its states are `loading`, `idle`
 - The activity and history show the exercise type in the interface language. The backend stores and
   returns the same `exercise_type` code (for example `article`) in every locale.
 - Submission becomes available when every received question index has an answer.
-- Quota exhaustion disables submission and adds an inline paywall while retaining the passage,
-  questions, answers, and replay state. Confirmed access recovery restores manual submission without
-  replacing the exercise. Temporary quota-service unavailability shows a localized retryable error;
-  the shared classification/recovery contract lives in `architecture-frontend.instructions.md`.
 - Results retain the complete passage alongside score, XP, correct options, and incorrect selections.
 - Each corrected question offers optional native-language explanation with a source quote; loading and
   manual retry remain local to the help control and never resubmit the attempt.
@@ -257,7 +238,7 @@ typography.
 ## Related specifications
 
 - `multi-language.instructions.md` — plan isolation and target-language behavior.
-- `subscriptions-freemium.instructions.md` — subscription and quota rules.
+- `quotas-maintenance.instructions.md` — quota and maintenance rules.
 - `api-endpoints.instructions.md` — complete endpoint inventory.
-- `services.instructions.md` — LLM, progress, and freemium services.
+- `services.instructions.md` — LLM, and progress services.
 - `database-models.instructions.md` — complete model definitions.

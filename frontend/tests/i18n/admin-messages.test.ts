@@ -68,8 +68,6 @@ describe('shared interface messages', () => {
       })
 
       expect(t('common.errorMessage'), locale).not.toBe('common.errorMessage')
-      expect(t('billing.pastDueTitle'), locale).not.toBe('billing.pastDueTitle')
-      expect(t('billing.pastDueDesc'), locale).not.toBe('billing.pastDueDesc')
       expect(t('vocabulary.sets', { count: 1 }), locale).toContain('1')
       expect(t('vocabulary.sets', { count: 2 }), locale).toContain('2')
       expect(t('adminAnalytics.days', { days: 90 }), locale).toContain('90')

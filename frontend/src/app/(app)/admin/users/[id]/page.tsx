@@ -8,7 +8,6 @@ import { useLocale, useTranslations } from 'next-intl'
 import {
   Activity,
   BadgeCheck,
-  CreditCard,
   Languages,
   Loader2,
   MailCheck,
@@ -20,7 +19,6 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PageLoading } from '@/components/ui/page-loading'
 import { apiFetch } from '@/lib/api'
 import { getLanguageByCode } from '@/lib/target-languages'
-import { useConfigStore } from '@/store/config'
 import { type QuotaStatus } from '@/types/api'
 
 interface LanguageStats {
@@ -62,17 +60,13 @@ interface AdminUser {
   native_language: string
   is_active: boolean
   is_verified: boolean
-  subscription_status: string
-  subscription_ends_at: string | null
-  stripe_customer_id: string | null
   conversation_weekly_sessions: number
   conversation_daily_minutes: number
   conversation_weekly_minutes: number
   monthly_tokens_limit: number
 }
 
-type TabKey = 'profile' | 'languages' | 'activity' | 'quota' | 'subscription'
-type PlanKey = 'none' | 'monthly' | 'yearly'
+type TabKey = 'profile' | 'languages' | 'activity' | 'quota'
 
 const tabs: {
   key: TabKey
@@ -83,7 +77,6 @@ const tabs: {
   { key: 'languages', labelKey: 'tabLanguages', icon: Languages },
   { key: 'activity', labelKey: 'tabActivity', icon: Activity },
   { key: 'quota', labelKey: 'tabQuota', icon: Settings2 },
-  { key: 'subscription', labelKey: 'tabSubscription', icon: CreditCard },
 ]
 
 function StatRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -136,34 +129,12 @@ function SummaryCard({
   )
 }
 
-function subscriptionStatusClass(status: string) {
-  switch (status) {
-    case 'active':
-      return 'border-green-500/40 text-green-400'
-    case 'trialing':
-      return 'border-blue-500/40 text-blue-400'
-    case 'past_due':
-    case 'unpaid':
-    case 'paused':
-      return 'border-yellow-500/40 text-yellow-400'
-    case 'incomplete':
-    case 'incomplete_expired':
-      return 'border-orange-500/40 text-orange-400'
-    case 'canceled':
-      return 'border-fl-border text-fl-muted-2'
-    default:
-      return 'border-fl-border text-fl-muted-3'
-  }
-}
-
 export default function AdminUserStatsPage() {
   const locale = useLocale()
   const t = useTranslations('admin')
   const tLang = useTranslations('languages')
-  const tBilling = useTranslations('billing')
   const params = useParams()
   const userId = params?.id as string
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
 
   const [user, setUser] = useState<AdminUser | null>(null)
   const [stats, setStats] = useState<UserStats | null>(null)
@@ -175,9 +146,6 @@ export default function AdminUserStatsPage() {
   const [quotaSaving, setQuotaSaving] = useState(false)
   const [quotaSaved, setQuotaSaved] = useState(false)
   const [quotaError, setQuotaError] = useState('')
-  const [subscriptionSaving, setSubscriptionSaving] = useState(false)
-  const [currentPlan, setCurrentPlan] = useState<PlanKey>('none')
-  const [pendingPlan, setPendingPlan] = useState<PlanKey | null>(null)
   const [verifyPending, setVerifyPending] = useState(false)
   const [verifySaving, setVerifySaving] = useState(false)
   const [activeTab, setActiveTab] = useState<TabKey>('profile')
@@ -212,29 +180,6 @@ export default function AdminUserStatsPage() {
       .catch(() => setError('loadError'))
       .finally(() => setLoading(false))
   }, [userId])
-
-  useEffect(() => {
-    if (!user) {
-      setCurrentPlan('none')
-      return
-    }
-    if (
-      user.subscription_status !== 'active' &&
-      user.subscription_status !== 'trialing'
-    ) {
-      setCurrentPlan('none')
-      return
-    }
-    if (user.subscription_ends_at) {
-      const diffDays = Math.round(
-        (new Date(user.subscription_ends_at).getTime() - Date.now()) /
-          (1000 * 60 * 60 * 24)
-      )
-      setCurrentPlan(diffDays > 60 ? 'yearly' : 'monthly')
-      return
-    }
-    setCurrentPlan('monthly')
-  }, [user])
 
   const exercisePct = useMemo(() => {
     if (!stats || stats.exercises_total === 0) return null
@@ -322,40 +267,6 @@ export default function AdminUserStatsPage() {
     }
   }
 
-  async function handleSubscriptionChange(plan: PlanKey) {
-    if (!userId) return
-    setSubscriptionSaving(true)
-    setError('')
-    try {
-      const body: Record<string, string | null> = {}
-      if (plan === 'none') {
-        body.subscription_status = 'none'
-        body.subscription_ends_at = null
-      } else {
-        body.subscription_status = 'active'
-        const days = plan === 'monthly' ? 30 : 365
-        const endDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-        body.subscription_ends_at = endDate.toISOString()
-      }
-      const res = await apiFetch(`/api/admin/users/${userId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) {
-        setError(t('subscriptionUpdateError'))
-        return
-      }
-      const updated: AdminUser = await res.json()
-      setUser(updated)
-    } catch {
-      setError(t('subscriptionUpdateError'))
-    } finally {
-      setSubscriptionSaving(false)
-      setPendingPlan(null)
-    }
-  }
-
   if (loading) {
     return <PageLoading label={t('loading')} />
   }
@@ -370,10 +281,6 @@ export default function AdminUserStatsPage() {
     )
   }
 
-  const subscriptionLabel = getSubscriptionLabel(
-    user.subscription_status,
-    tBilling
-  )
   const activeLanguageCount = stats.per_language.filter(
     (lang) => lang.cefr_level !== null
   ).length
@@ -409,13 +316,6 @@ export default function AdminUserStatsPage() {
           >
             {user.role === 'admin' ? t('roleAdmin') : t('roleUser')}
           </span>
-          {stripeEnabled && (
-            <span
-              className={`text-fl-hint border px-2 py-0.5 font-mono tracking-widest uppercase ${subscriptionStatusClass(user.subscription_status)}`}
-            >
-              {subscriptionLabel}
-            </span>
-          )}
         </div>
       </div>
 
@@ -460,27 +360,25 @@ export default function AdminUserStatsPage() {
       )}
 
       <div className="border-fl-border bg-fl-surface flex gap-1 overflow-x-auto border p-1">
-        {tabs
-          .filter((tab) => stripeEnabled || tab.key !== 'subscription')
-          .map((tab) => {
-            const Icon = tab.icon
-            const active = activeTab === tab.key
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={`text-fl-label flex min-h-9 shrink-0 items-center gap-2 px-3 py-2 font-mono tracking-widest uppercase transition-colors ${
-                  active
-                    ? 'bg-fl-bg text-fl-fg border-fl-accent border-l-2'
-                    : 'text-fl-muted-2 hover:bg-fl-bg hover:text-fl-fg border-l-2 border-transparent'
-                }`}
-              >
-                <Icon className="size-3.5" aria-hidden="true" />
-                {t(tab.labelKey)}
-              </button>
-            )
-          })}
+        {tabs.map((tab) => {
+          const Icon = tab.icon
+          const active = activeTab === tab.key
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`text-fl-label flex min-h-9 shrink-0 items-center gap-2 px-3 py-2 font-mono tracking-widest uppercase transition-colors ${
+                active
+                  ? 'bg-fl-bg text-fl-fg border-fl-accent border-l-2'
+                  : 'text-fl-muted-2 hover:bg-fl-bg hover:text-fl-fg border-l-2 border-transparent'
+              }`}
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {t(tab.labelKey)}
+            </button>
+          )
+        })}
       </div>
 
       {activeTab === 'profile' && (
@@ -757,52 +655,6 @@ export default function AdminUserStatsPage() {
         </div>
       )}
 
-      {stripeEnabled && activeTab === 'subscription' && (
-        <Section title={t('tabSubscription')}>
-          <StatRow label={t('fieldSubscription')} value={subscriptionLabel} />
-          {user.subscription_ends_at && (
-            <StatRow
-              label={t('fieldEndsRenews')}
-              value={new Date(user.subscription_ends_at).toLocaleDateString(
-                locale
-              )}
-            />
-          )}
-          {user.stripe_customer_id && (
-            <StatRow
-              label={t('fieldStripeCustomer')}
-              value={user.stripe_customer_id}
-            />
-          )}
-          <div className="space-y-2 py-4">
-            <label className="block">
-              <span className="text-fl-muted-3 mb-1 block font-mono text-xs tracking-widest uppercase">
-                {t('subscriptionOverride')}
-              </span>
-              <select
-                value={currentPlan}
-                onChange={(e) => setPendingPlan(e.target.value as PlanKey)}
-                disabled={subscriptionSaving}
-                className="bg-fl-bg border-fl-border text-fl-fg focus:border-fl-accent w-full border px-3 py-2 font-mono text-xs tracking-widest uppercase focus:outline-none disabled:opacity-40"
-              >
-                <option value="none">{tBilling('statusNone')}</option>
-                <option value="monthly">{tBilling('planMonthlyName')}</option>
-                <option value="yearly">{tBilling('planYearlyName')}</option>
-              </select>
-            </label>
-            <p className="text-fl-hint text-fl-muted-4 font-mono">
-              {t('subscriptionOverrideDesc')}
-            </p>
-            {subscriptionSaving && (
-              <p className="text-fl-muted-2 inline-flex items-center gap-2 font-mono text-xs">
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                {t('saving')}
-              </p>
-            )}
-          </div>
-        </Section>
-      )}
-
       <ConfirmDialog
         open={verifyPending}
         title={user.is_verified ? t('unverifyEmail') : t('verifyEmail')}
@@ -817,25 +669,6 @@ export default function AdminUserStatsPage() {
         onConfirm={toggleVerified}
         onCancel={() => setVerifyPending(false)}
       />
-
-      {stripeEnabled && (
-        <ConfirmDialog
-          open={pendingPlan !== null}
-          title={t('subscriptionConfirmTitle')}
-          message={
-            pendingPlan
-              ? t('subscriptionConfirmMessage', {
-                  plan: planLabel(pendingPlan, tBilling),
-                })
-              : ''
-          }
-          confirmLabel={t('subscriptionConfirm')}
-          danger={pendingPlan === 'none'}
-          confirming={subscriptionSaving}
-          onConfirm={() => pendingPlan && handleSubscriptionChange(pendingPlan)}
-          onCancel={() => setPendingPlan(null)}
-        />
-      )}
     </div>
   )
 }
@@ -876,50 +709,4 @@ function QuotaInput({
       </span>
     </label>
   )
-}
-
-function getSubscriptionLabel(
-  status: string,
-  tBilling: (
-    key:
-      | 'statusActive'
-      | 'statusTrialing'
-      | 'statusPastDue'
-      | 'statusUnpaid'
-      | 'statusPaused'
-      | 'statusIncomplete'
-      | 'statusIncompleteExpired'
-      | 'statusCanceled'
-      | 'statusNone'
-  ) => string
-) {
-  switch (status) {
-    case 'active':
-      return tBilling('statusActive')
-    case 'trialing':
-      return tBilling('statusTrialing')
-    case 'past_due':
-      return tBilling('statusPastDue')
-    case 'unpaid':
-      return tBilling('statusUnpaid')
-    case 'paused':
-      return tBilling('statusPaused')
-    case 'incomplete':
-      return tBilling('statusIncomplete')
-    case 'incomplete_expired':
-      return tBilling('statusIncompleteExpired')
-    case 'canceled':
-      return tBilling('statusCanceled')
-    default:
-      return tBilling('statusNone')
-  }
-}
-
-function planLabel(
-  plan: PlanKey,
-  tBilling: (key: 'statusNone' | 'planMonthlyName' | 'planYearlyName') => string
-) {
-  if (plan === 'monthly') return tBilling('planMonthlyName')
-  if (plan === 'yearly') return tBilling('planYearlyName')
-  return tBilling('statusNone')
 }

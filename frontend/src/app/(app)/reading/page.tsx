@@ -11,13 +11,9 @@ import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api'
 import type { ExerciseContext } from '@/lib/exercise-generation'
 import { useExerciseGeneration } from '@/hooks/useExerciseGeneration'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
 import { useExerciseAnalytics } from '@/hooks/useExerciseAnalytics'
 import { useLanguageStore, waitForLanguageSwitch } from '@/store/language'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
-import { MaintenanceGate } from '@/components/billing/MaintenanceBanner'
+import { MaintenanceGate } from '@/components/MaintenanceBanner'
 import { type ReadingExercise } from '@/types/api'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 import { PageLoading } from '@/components/ui/page-loading'
@@ -33,13 +29,7 @@ import {
   getReviewPromptDismissal,
 } from '@/components/reviews/ReviewPrompt'
 import { shouldShowExerciseReviewPrompt } from '@/lib/review-prompt-triggers'
-import { useFreemiumStore } from '@/store/freemium'
-import {
-  getFreemiumAccessFailure,
-  useFreemiumAccessRecovery,
-} from '@/lib/freemium-access'
-import { useConfigStore } from '@/store/config'
-import { useAuthStore, isSubscribed, isFreemiumTrialActive } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -121,9 +111,7 @@ function ReadingPage() {
   const [historyTotal, setHistoryTotal] = useState(0)
   const [historyPage, setHistoryPage] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyFailure, setHistoryFailure] = useState<
-    'exhausted' | 'unavailable' | 'failed' | null
-  >(null)
+  const [historyFailure, setHistoryFailure] = useState<'failed' | null>(null)
   const historyRequest = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     setHistory([])
@@ -171,28 +159,6 @@ function ReadingPage() {
   const [generatingWarn, setGeneratingWarn] = useState(false)
   const generatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const fetchFreemium = useFreemiumStore((s) => s.fetchStatus)
-  const decrementFreemium = useFreemiumStore((s) => s.decrement)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const { accessDenied, reportAccessDenied } =
-    useFreemiumAccessRecovery('reading')
-  const { freemiumTrialActive } = useTrialStatus()
-  const freemiumExhausted =
-    accessDenied ||
-    (stripeEnabled &&
-      !isSubscribed(user, stripeEnabled) &&
-      !freemiumTrialActive &&
-      freemiumStatus &&
-      freemiumStatus.reading_remaining <= 0)
-
-  useEffect(() => {
-    if (stripeEnabled && !isSubscribed(user, stripeEnabled)) {
-      fetchFreemium()
-    }
-  }, [stripeEnabled, user, fetchFreemium])
-
   // Warn if exercise generation takes longer than 15 s
   useEffect(() => {
     if (pageState === 'generating') {
@@ -231,7 +197,6 @@ function ReadingPage() {
     setPageState,
     setError,
     dismissTooltip,
-    onAccessDenied: reportAccessDenied,
   })
 
   async function handleSubmit() {
@@ -254,25 +219,11 @@ function ReadingPage() {
     attemptRequest.current = controller
     setSubmitting(true)
     setError('')
-    let quotaConfirmed = false
-    const quotaAtStart = useFreemiumStore.getState().status
-    let reconciliationStarted = false
-    const tracksQuota =
-      !isSubscribed(user, stripeEnabled) &&
-      !isFreemiumTrialActive(user, stripeEnabled)
-    const sameSession = () =>
-      useAuthStore.getState().sessionVersion === sessionVersion
-    const reconcileQuota = () => {
-      if (tracksQuota && sameSession() && !reconciliationStarted) {
-        reconciliationStarted = true
-        void fetchFreemium(true)
-      }
-    }
     try {
       const res = await apiFetch('/api/reading/attempt', {
         method: 'POST',
         // Keep observing the POST after local cancellation: the server may
-        // persist it and consume the user's global quota in another context.
+        // still persist it.
         headers: { 'Content-Type': 'application/json', ...analyticsHeaders() },
         body: JSON.stringify({
           exercise_id: exercise.id,
@@ -282,32 +233,17 @@ function ReadingPage() {
         }),
       })
       if (!res.ok) {
-        if (res.status >= 500 || res.status === 408) reconcileQuota()
         const d = (await res.json().catch(() => ({}))) as { detail?: unknown }
         await waitForLanguageSwitch(controller.signal)
         if (!current()) return
-        const access = getFreemiumAccessFailure(res.status, d, 'reading')
-        if (access === 'exhausted') {
-          reportAccessDenied()
-          return
-        }
         setError(
-          access === 'unavailable'
-            ? tGeneration('unavailable')
-            : d.detail === 'study_context_changed'
-              ? tGeneration('contextChanged')
-              : d.detail === 'already_attempted'
-                ? t('alreadyAttempted')
-                : t('errorSubmit')
+          d.detail === 'study_context_changed'
+            ? tGeneration('contextChanged')
+            : d.detail === 'already_attempted'
+              ? t('alreadyAttempted')
+              : t('errorSubmit')
         )
         return
-      }
-      quotaConfirmed = true
-      if (tracksQuota && sameSession()) {
-        // A newer snapshot may already include this POST's consumption.
-        if (useFreemiumStore.getState().status === quotaAtStart)
-          decrementFreemium('reading_remaining')
-        else reconcileQuota()
       }
       const data = (await res.json()) as SubmitResult
       await waitForLanguageSwitch(controller.signal)
@@ -321,7 +257,6 @@ function ReadingPage() {
         setReviewPromptOpen(true)
       }
     } catch {
-      if (!quotaConfirmed) reconcileQuota()
       await waitForLanguageSwitch(controller.signal)
       if (current()) setError(t('errorSubmit'))
     } finally {
@@ -367,12 +302,9 @@ function ReadingPage() {
         ]),
       })
       if (!res.ok) {
-        const body: unknown = await res.json().catch(() => null)
         await waitForLanguageSwitch(controller.signal)
         if (!current()) return
-        const access = getFreemiumAccessFailure(res.status, body, 'reading')
-        setHistoryFailure(access ?? 'failed')
-        if (access === 'exhausted') reportAccessDenied()
+        setHistoryFailure('failed')
         return
       }
       const data = (await res.json()) as {
@@ -434,15 +366,9 @@ function ReadingPage() {
           <PageLoading fullScreen={false} className="block p-5" />
         ) : historyFailure ? (
           <div className="space-y-4">
-            {historyFailure === 'exhausted' ? (
-              accessDenied && <PaywallBanner feature="reading" compact />
-            ) : (
-              <p role="alert" className="text-fl-error-fg text-sm">
-                {historyFailure === 'unavailable'
-                  ? tGeneration('unavailable')
-                  : t('errorLoading')}
-              </p>
-            )}
+            <p role="alert" className="text-fl-error-fg text-sm">
+              {t('errorLoading')}
+            </p>
             <button
               onClick={() => loadHistory(historyPage)}
               className="fl-btn-secondary"
@@ -635,27 +561,13 @@ function ReadingPage() {
 
         {/* Actions */}
         <div className="flex gap-3 pt-1">
-          <button
-            onClick={loadNext}
-            disabled={!!freemiumExhausted}
-            className="fl-btn-primary flex-1"
-          >
+          <button onClick={loadNext} className="fl-btn-primary flex-1">
             {t('nextExercise')}
           </button>
           <button onClick={() => loadHistory(0)} className="fl-btn-secondary">
             {t('viewHistory')}
           </button>
         </div>
-        {!isReplay && result.sessionVersion === sessionVersion && (
-          <PremiumResultOffer
-            feature="reading"
-            blocked={reviewPromptOpen}
-            accessExhausted={!!freemiumExhausted}
-          />
-        )}
-        {isReplay && freemiumExhausted && (
-          <PaywallBanner feature="reading" compact />
-        )}
         <ReviewPrompt
           open={reviewPromptOpen}
           onClose={() => setReviewPromptOpen(false)}
@@ -684,22 +596,17 @@ function ReadingPage() {
           </p>
         )}
 
-        <FreemiumQuotaBanner feature="reading" className="mb-4" />
-
-        {freemiumExhausted && <PaywallBanner feature="reading" compact />}
-        {(needsContext || !freemiumExhausted) && (
-          <div className="border-fl-border bg-fl-surface flex flex-col items-center gap-5 border p-8 text-center">
-            <p className="text-fl-muted-2 font-mono text-xs tracking-wide">
-              {t('noExercises')}
-            </p>
-            <button
-              onClick={needsContext ? loadNext : () => generate()}
-              className={needsContext ? 'fl-btn-secondary' : 'fl-btn-primary'}
-            >
-              {needsContext ? tCommon('retry') : t('generate')}
-            </button>
-          </div>
-        )}
+        <div className="border-fl-border bg-fl-surface flex flex-col items-center gap-5 border p-8 text-center">
+          <p className="text-fl-muted-2 font-mono text-xs tracking-wide">
+            {t('noExercises')}
+          </p>
+          <button
+            onClick={needsContext ? loadNext : () => generate()}
+            className={needsContext ? 'fl-btn-secondary' : 'fl-btn-primary'}
+          >
+            {needsContext ? tCommon('retry') : t('generate')}
+          </button>
+        </div>
       </div>
     )
   }
@@ -726,9 +633,6 @@ function ReadingPage() {
         </button>
       </div>
 
-      <FreemiumQuotaBanner feature="reading" className="mb-4" />
-
-      {freemiumExhausted && <PaywallBanner feature="reading" compact />}
       {/* Two-column on desktop, stacked on mobile */}
       <div className="flex flex-col gap-5 md:grid md:grid-cols-[55fr_45fr] md:gap-6">
         {/* Left: reading text */}
@@ -793,7 +697,7 @@ function ReadingPage() {
           <button
             onClick={handleSubmit}
             aria-busy={submitting}
-            disabled={!allAnswered || submitting || !!freemiumExhausted}
+            disabled={!allAnswered || submitting}
             className="fl-btn-primary mt-4 w-full"
           >
             {submitting ? tCommon('checking') : t('submit')}

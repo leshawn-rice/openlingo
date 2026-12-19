@@ -1,5 +1,5 @@
 ---
-description: "Task-based dialog sizes, scrolling, keyboard focus, dismissal and pending form actions in FreeLingo."
+description: "Task-based dialog sizes, scrolling, keyboard focus, dismissal and pending form actions in OpenLingo."
 applyTo: "frontend/src/components/ui/{modal,confirm-dialog,contact-form-modal}.tsx, frontend/src/app/globals.css, frontend/src/**/*.tsx"
 ---
 

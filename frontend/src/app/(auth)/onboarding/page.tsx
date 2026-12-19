@@ -3,19 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
-import { useLocale, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { Loader2 } from 'lucide-react'
 import { apiFetch, restoreAccessToken } from '@/lib/api'
-import { createCheckout } from '@/lib/billing'
-import { getYearlyPlanCta, type BillingInterval } from '@/lib/billing-copy'
-import {
-  checkoutNavigationHref,
-  getSelectedPlan,
-} from '@/lib/checkout-navigation'
 import { mapUser } from '@/lib/mappers'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
-import { useAuthStore, isSubscribed, isFreemiumTrialActive } from '@/store/auth'
-import { useConfigStore } from '@/store/config'
+import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
 import TargetLanguageSelector from '@/components/TargetLanguageSelector'
 import {
@@ -38,20 +30,12 @@ type LearningGoal = (typeof LEARNING_GOALS)[number]
 
 export default function OnboardingPage() {
   const t = useTranslations('onboarding')
-  const tBilling = useTranslations('billing')
   const tCommon = useTranslations('common')
   const tLang = useTranslations('targetLanguages')
-  const locale = useLocale()
   const router = useRouter()
   const searchParams = useSearchParams()
   const setUser = useAuthStore((s) => s.setUser)
   const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const configLoaded = useConfigStore((s) => s.loaded)
-  const stripeTrialDays = useConfigStore((s) => s.stripeTrialDays)
-  const priceMonthly = useConfigStore((s) => s.priceMonthly)
-  const priceYearly = useConfigStore((s) => s.priceYearly)
-  const loadConfig = useConfigStore((s) => s.load)
   const fetchLanguages = useLanguageStore((s) => s.fetchLanguages)
   const availableLanguageCodes = useLanguageStore(
     (s) => s.availableLanguageCodes
@@ -59,9 +43,8 @@ export default function OnboardingPage() {
 
   const isNewLanguage = searchParams.get('new') === 'true'
   const queryLanguage = searchParams.get('language')
-  const selectedPlan = getSelectedPlan(searchParams.get('plan'))
 
-  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [step, setStep] = useState<1 | 2>(1)
   const [targetLanguage, setTargetLanguage] = useState(
     queryLanguage ?? DEFAULT_TARGET_LANGUAGE
   )
@@ -70,15 +53,10 @@ export default function OnboardingPage() {
   const [error, setError] = useState('')
   const [languagesLoaded, setLanguagesLoaded] = useState(false)
   const [languagesError, setLanguagesError] = useState(false)
-  const [checkoutLoading, setCheckoutLoading] =
-    useState<BillingInterval | null>(null)
-  const [checkoutError, setCheckoutError] = useState('')
-  const checkoutRequest = useRef<AbortController | null>(null)
   const profileRequest = useRef<AbortController | null>(null)
   const languageRequest = useRef<AbortController | null>(null)
   useEffect(
     () => () => {
-      checkoutRequest.current?.abort()
       profileRequest.current?.abort()
       languageRequest.current?.abort()
     },
@@ -120,10 +98,9 @@ export default function OnboardingPage() {
   }, [fetchLanguages])
 
   useEffect(() => {
-    void loadConfig()
     void loadLanguages()
     return () => languageRequest.current?.abort()
-  }, [loadConfig, loadLanguages])
+  }, [loadLanguages])
 
   function toggleGoal(goal: LearningGoal) {
     setSelectedGoals((prev) =>
@@ -142,12 +119,7 @@ export default function OnboardingPage() {
     setStep(2)
   }
 
-  const subscribed = isSubscribed(user, stripeEnabled)
-  const showTrial = stripeEnabled && !subscribed
-  const { freemiumTrialActive } = useTrialStatus()
-  const showCheckout =
-    showTrial && (!freemiumTrialActive || selectedPlan !== null)
-  const totalSteps = step === 3 || showTrial || freemiumTrialActive ? 3 : 2
+  const totalSteps = 2
 
   async function handleStep2() {
     profileRequest.current?.abort()
@@ -164,11 +136,6 @@ export default function OnboardingPage() {
         await restoreAccessToken(controller.signal)
       }
       if (obsolete()) return
-      if (!useConfigStore.getState().loaded) await loadConfig()
-      if (obsolete()) return
-      if (!useConfigStore.getState().loaded) {
-        throw new Error('Configuration unavailable')
-      }
       const body: Record<string, unknown> = {
         target_language: targetLanguage,
         learning_goals: selectedGoals,
@@ -185,14 +152,7 @@ export default function OnboardingPage() {
       if (obsolete()) return
       const mapped = mapUser(updated, user)
       setUser(mapped, preferenceRevisions)
-      const config = useConfigStore.getState()
-      if (!config.loaded) throw new Error('Configuration unavailable')
-      const trialActive = isFreemiumTrialActive(mapped, config.stripeEnabled)
-      if (trialActive || !isSubscribed(mapped, config.stripeEnabled)) {
-        setStep(3)
-      } else {
-        router.push('/dashboard')
-      }
+      router.push('/dashboard')
     } catch {
       if (!obsolete()) setError(t('saveFailed'))
     } finally {
@@ -200,75 +160,19 @@ export default function OnboardingPage() {
     }
   }
 
-  async function handleCheckout(interval: BillingInterval) {
-    if (checkoutLoading) return
-    checkoutRequest.current?.abort()
-    const controller = new AbortController()
-    checkoutRequest.current = controller
-    const { sessionVersion } = useAuthStore.getState()
-    const obsolete = () =>
-      controller.signal.aborted ||
-      useAuthStore.getState().sessionVersion !== sessionVersion
-    setCheckoutLoading(interval)
-    setCheckoutError('')
-    try {
-      if (!useAuthStore.getState().accessToken) {
-        try {
-          await restoreAccessToken(controller.signal)
-        } catch {
-          if (!obsolete()) {
-            router.push(checkoutNavigationHref('/login', interval))
-          }
-          return
-        }
-      }
-      if (obsolete()) return
-
-      const url = await createCheckout(interval, controller.signal)
-      if (obsolete()) return
-      if (url) window.location.assign(url)
-      else router.push('/dashboard')
-    } catch {
-      if (obsolete()) return
-      setCheckoutError(t('trialError'))
-    } finally {
-      if (!obsolete()) setCheckoutLoading(null)
-    }
-  }
-
-  const checkoutPlans: BillingInterval[] =
-    selectedPlan === 'monthly' ? ['monthly', 'yearly'] : ['yearly', 'monthly']
-  const trialEligible =
-    configLoaded &&
-    Number.isInteger(stripeTrialDays) &&
-    stripeTrialDays > 0 &&
-    user?.trial_used === false
-  const annualPrice = {
-    price: new Intl.NumberFormat(locale).format(priceYearly),
-  }
-  const yearlyCta = getYearlyPlanCta(
-    priceMonthly,
-    priceYearly,
-    t(
-      trialEligible ? 'trialCtaYearly' : 'trialCtaYearlyTrialUsed',
-      annualPrice
-    ),
-    trialEligible ? undefined : tBilling('planYearlyStandard', annualPrice)
-  )
-
   return (
     <div className="bg-fl-bg flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-2xl">
         <div className="mb-10 flex flex-col items-center">
           <Image
             src="/logo.png"
-            alt="FreeLingo"
+            alt="OpenLingo"
             width={80}
             height={80}
             className="mb-4"
           />
           <h1 className="text-fl-fg font-code text-xl font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </h1>
           <p className="text-fl-caption text-fl-muted-2 mt-1 font-mono tracking-widest uppercase">
             {tCommon('tagline')}
@@ -285,15 +189,7 @@ export default function OnboardingPage() {
                   ? isNewLanguage
                     ? t('newLanguageHeadline')
                     : t('title')
-                  : step === 2
-                    ? t('goals.title')
-                    : freemiumTrialActive && !showCheckout
-                      ? t('freemiumTrialTitle')
-                      : t(
-                          trialEligible
-                            ? 'trialHeadline'
-                            : 'trialHeadlineTrialUsed'
-                        )}
+                  : t('goals.title')}
               </span>
             </div>
             <span className="text-fl-hint text-fl-muted-4 font-mono tabular-nums">
@@ -407,131 +303,6 @@ export default function OnboardingPage() {
                 {t('goals.skip')}
               </button>
             </div>
-          )}
-
-          {/* Step 3: Trial confirmation */}
-          {step === 3 && freemiumTrialActive && !showCheckout && (
-            <div className="space-y-5 text-center">
-              <h2 className="text-fl-fg font-mono text-base font-bold">
-                {t('freemiumTrialTitle')}
-              </h2>
-              <p className="text-fl-muted-1 font-mono text-xs leading-relaxed">
-                {t('freemiumTrialDesc')}
-              </p>
-              <ul className="text-fl-muted-2 space-y-1.5 text-left font-mono text-xs">
-                <li className="flex items-start gap-2">
-                  <span className="text-fl-accent shrink-0">✓</span>
-                  {t('freemiumChatLabel')}
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-fl-accent shrink-0">✓</span>
-                  {t('freemiumVoiceLabel')}
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-fl-accent shrink-0">✓</span>
-                  {t('freemiumListeningLabel')}
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-fl-accent shrink-0">✓</span>
-                  {t('freemiumReadingLabel')}
-                </li>
-              </ul>
-              <button
-                type="button"
-                onClick={() => router.push('/dashboard')}
-                className="fl-btn-primary w-full"
-              >
-                {t('goToDashboard')}
-              </button>
-            </div>
-          )}
-
-          {/* Step 3: Stripe subscription */}
-          {step === 3 && showCheckout && (
-            <div className="space-y-5 text-center">
-              <h2 className="text-fl-fg font-mono text-base font-bold">
-                {t(trialEligible ? 'trialTitle' : 'trialTitleTrialUsed', {
-                  days: stripeTrialDays,
-                })}
-              </h2>
-              <p className="text-fl-muted-1 font-mono text-xs leading-relaxed">
-                {t(trialEligible ? 'trialDesc' : 'trialDescTrialUsed', {
-                  days: stripeTrialDays,
-                })}
-              </p>
-              <div className="flex flex-col gap-3">
-                {checkoutPlans.map((plan, index) => {
-                  const isPrimary = index === 0
-                  return (
-                    <button
-                      key={plan}
-                      type="button"
-                      disabled={
-                        checkoutLoading !== null && checkoutLoading !== plan
-                      }
-                      aria-disabled={checkoutLoading !== null}
-                      aria-busy={checkoutLoading === plan}
-                      onClick={() => handleCheckout(plan)}
-                      className={`${isPrimary ? 'fl-btn-brand' : 'fl-btn-secondary'} w-full`}
-                    >
-                      {checkoutLoading === plan && (
-                        <Loader2
-                          aria-hidden="true"
-                          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
-                        />
-                      )}
-                      {plan === 'monthly' ? (
-                        t(
-                          trialEligible
-                            ? 'trialCtaMonthly'
-                            : 'trialCtaMonthlyTrialUsed',
-                          {
-                            price: new Intl.NumberFormat(locale).format(
-                              priceMonthly
-                            ),
-                          }
-                        )
-                      ) : (
-                        <span className="flex flex-col items-center gap-0.5 leading-relaxed">
-                          <span>{yearlyCta.main}</span>
-                          {yearlyCta.savings && (
-                            <span className="text-xs">{yearlyCta.savings}</span>
-                          )}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-              {checkoutError && (
-                <p role="alert" className="text-fl-error-fg text-sm">
-                  {checkoutError}
-                </p>
-              )}
-              <p className="text-fl-hint text-fl-muted-3 font-mono tracking-widest uppercase">
-                {t(trialEligible ? 'trialNoCharge' : 'trialNoChargeTrialUsed', {
-                  days: stripeTrialDays,
-                })}
-              </p>
-              <button
-                type="button"
-                disabled={checkoutLoading !== null}
-                onClick={() => router.push('/dashboard')}
-                className="fl-btn-text w-full"
-              >
-                {t('trialSkip')}
-              </button>
-            </div>
-          )}
-          {step === 3 && !freemiumTrialActive && !showCheckout && (
-            <button
-              type="button"
-              disabled={checkoutLoading !== null}
-              onClick={() => router.push('/dashboard')}
-              className="fl-btn-primary w-full"
-            >
-              {t('goToDashboard')}
-            </button>
           )}
         </div>
       </div>

@@ -9,9 +9,6 @@ describe('useConfigStore', () => {
     useConfigStore.setState({
       analyticsEnabled: false,
       allowRegistration: false,
-      stripeEnabled: false,
-      stripeTrialDays: 0,
-      freemiumTrialEnabled: true,
       ttsProvider: 'local',
       openaiTtsVoice: 'female',
       geminiTtsVoice: 'female',
@@ -34,12 +31,9 @@ describe('useConfigStore', () => {
         JSON.stringify({
           analytics_enabled: true,
           allow_registration: true,
-          stripe_enabled: true,
-          stripe_trial_days: 14,
           tts_provider: 'openai',
           openai_tts_voice: 'male',
           maintenance_mode: true,
-          freemium_trial_enabled: false,
           dashboard_banner: {
             revision: 3,
             translations: {
@@ -55,12 +49,9 @@ describe('useConfigStore', () => {
 
     expect(useConfigStore.getState().allowRegistration).toBe(true)
     expect(useConfigStore.getState().analyticsEnabled).toBe(true)
-    expect(useConfigStore.getState().stripeEnabled).toBe(true)
-    expect(useConfigStore.getState().stripeTrialDays).toBe(14)
     expect(useConfigStore.getState().ttsProvider).toBe('openai')
     expect(useConfigStore.getState().openaiTtsVoice).toBe('male')
     expect(useConfigStore.getState().maintenanceMode).toBe(true)
-    expect(useConfigStore.getState().freemiumTrialEnabled).toBe(false)
     expect(useConfigStore.getState().dashboardBanner?.revision).toBe(3)
     expect(useConfigStore.getState().loaded).toBe(true)
   })
@@ -226,13 +217,12 @@ describe('useConfigStore', () => {
     await useConfigStore.getState().load()
 
     expect(useConfigStore.getState().allowRegistration).toBe(false)
-    expect(useConfigStore.getState().stripeEnabled).toBe(false)
     expect(useConfigStore.getState().ttsProvider).toBe('local')
     expect(useConfigStore.getState().loaded).toBe(false)
   })
 
   it.each(['network error', 'invalid JSON'])(
-    'recovers registration and billing configuration after %s',
+    'recovers registration configuration after %s',
     async (failure) => {
       if (failure === 'network error') {
         vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'))
@@ -240,22 +230,18 @@ describe('useConfigStore', () => {
         vi.mocked(fetch).mockResolvedValueOnce(new Response('invalid JSON'))
       }
       vi.mocked(fetch).mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ allow_registration: true, stripe_enabled: true })
-        )
+        new Response(JSON.stringify({ allow_registration: true }))
       )
 
       await useConfigStore.getState().load()
 
       expect(useConfigStore.getState().allowRegistration).toBe(false)
-      expect(useConfigStore.getState().stripeEnabled).toBe(false)
       expect(useConfigStore.getState().loaded).toBe(false)
 
       await useConfigStore.getState().load()
 
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(useConfigStore.getState().allowRegistration).toBe(true)
-      expect(useConfigStore.getState().stripeEnabled).toBe(true)
       expect(useConfigStore.getState().loaded).toBe(true)
     }
   )
@@ -268,7 +254,6 @@ describe('useConfigStore', () => {
     await useConfigStore.getState().load()
 
     expect(useConfigStore.getState().allowRegistration).toBe(false)
-    expect(useConfigStore.getState().stripeEnabled).toBe(false)
     expect(useConfigStore.getState().loaded).toBe(false)
   })
 
@@ -283,24 +268,10 @@ describe('useConfigStore', () => {
     await useConfigStore.getState().load()
 
     expect(useConfigStore.getState().allowRegistration).toBe(false)
-    expect(useConfigStore.getState().stripeEnabled).toBe(false)
-    expect(useConfigStore.getState().stripeTrialDays).toBe(0)
     expect(useConfigStore.getState().ttsProvider).toBe('local')
     expect(useConfigStore.getState().openaiTtsVoice).toBe('female')
     expect(useConfigStore.getState().geminiTtsVoice).toBe('female')
     expect(useConfigStore.getState().maintenanceMode).toBe(false)
-    expect(useConfigStore.getState().freemiumTrialEnabled).toBe(true)
     expect(useConfigStore.getState().dashboardBanner).toBeNull()
-  })
-
-  it('does not advertise a subscription trial when billing config omits its duration', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(JSON.stringify({ stripe_enabled: true }))
-    )
-
-    await useConfigStore.getState().load()
-
-    expect(useConfigStore.getState().stripeEnabled).toBe(true)
-    expect(useConfigStore.getState().stripeTrialDays).toBe(0)
   })
 })

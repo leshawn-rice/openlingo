@@ -517,9 +517,7 @@ describe('UnitDrawer', () => {
   it('closes on an outside click on the portal backdrop', () => {
     const onClose = vi.fn()
     renderUnitDrawer({ onClose })
-    const backdrop = document.querySelector(
-      '[data-slot="modal-backdrop"]'
-    )!
+    const backdrop = document.querySelector('[data-slot="modal-backdrop"]')!
     fireEvent.mouseDown(backdrop)
     fireEvent.mouseUp(backdrop)
     fireEvent.click(backdrop)

@@ -85,7 +85,9 @@ describe('QuestionTranslation', () => {
     const toggle = screen.getByRole('button', {
       name: 'showQuestionTranslation Español',
     })
-    const content = document.getElementById(toggle.getAttribute('aria-controls')!)
+    const content = document.getElementById(
+      toggle.getAttribute('aria-controls')!
+    )
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(content).not.toBeVisible()
 
@@ -131,7 +133,10 @@ describe('QuestionTranslation', () => {
     expect(await screen.findByText(translatedQuestion)).toBeVisible()
     expect(mockApiFetch).toHaveBeenCalledExactlyOnceWith(
       '/api/lessons/exercises/10/question-translation',
-      expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) })
+      expect.objectContaining({
+        method: 'POST',
+        signal: expect.any(AbortSignal),
+      })
     )
 
     closeTranslation()
@@ -286,7 +291,10 @@ describe('QuestionTranslation', () => {
         user:
           context === 'logout'
             ? null
-            : { ...user, native_language: context === 'language' ? 'fr' : 'es' },
+            : {
+                ...user,
+                native_language: context === 'language' ? 'fr' : 'es',
+              },
         sessionVersion: context === 'session' ? 2 : 1,
       })
       await act(async () => {

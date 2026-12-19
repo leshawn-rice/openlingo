@@ -17,8 +17,6 @@ const richValues = {
   grammarLink: passthrough,
   gamesLink: passthrough,
   memoriesLink: passthrough,
-  usageLink: passthrough,
-  billingLink: passthrough,
 }
 
 describe.each(SUPPORTED_LOCALES)(

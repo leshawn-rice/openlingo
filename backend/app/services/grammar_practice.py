@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -29,7 +29,6 @@ from app.schemas.grammar_practice import (
     TopicCreate,
     normalize_answer,
 )
-from app.services.freemium_service import is_freemium_trial_active
 from app.services.grammar_practice_context import (
     ANSWER_CONTEXT_RESERVE,
     MAX_VOICE_CONTEXT_CHARS,
@@ -42,7 +41,6 @@ from app.services.prompts.grammar_practice import (
     practice_instructions,
     practice_review_instructions,
 )
-from app.services.subscription_service import is_subscribed
 from app.utils.db import db_session
 
 logger = logging.getLogger(__name__)
@@ -72,12 +70,6 @@ async def lock_user(db: AsyncSession, user_id: int) -> User:
     return user
 
 
-def limited_access(user: User) -> bool:
-    return not is_subscribed(user, settings.STRIPE_ENABLED) and not is_freemium_trial_active(
-        user.freemium_trial_ends_at
-    )
-
-
 async def expire_generations(db: AsyncSession, user_id: int, now: datetime) -> None:
     await db.execute(
         update(GrammarPracticeSession)
@@ -100,28 +92,6 @@ async def expire_generations(db: AsyncSession, user_id: int, now: datetime) -> N
         )
         .values(status="released")
     )
-
-
-async def practice_quota(db: AsyncSession, user_id: int, now: datetime | None = None) -> dict:
-    now = now or now_utc()
-    used = await db.scalar(
-        select(func.count())
-        .select_from(GrammarPracticeRequest)
-        .where(
-            GrammarPracticeRequest.user_id == user_id,
-            GrammarPracticeRequest.date == now.date(),
-            or_(
-                GrammarPracticeRequest.status == "consumed",
-                and_(
-                    GrammarPracticeRequest.status == "reserved",
-                    GrammarPracticeRequest.deadline > now,
-                    GrammarPracticeRequest.session_id.is_not(None),
-                ),
-            ),
-        )
-    )
-    limit = settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY
-    return {"remaining": max(0, limit - used), "limit": limit}
 
 
 async def active_context(
@@ -323,12 +293,6 @@ async def create_session(
     )
     if active is not None:
         raise HTTPException(409, {"code": "practice_in_progress", "session_id": active.id})
-    quota = await practice_quota(db, user.id, now)
-    limited = limited_access(user)
-    if limited and quota["remaining"] == 0:
-        raise HTTPException(
-            402, {"reason": "freemium_exhausted", "feature": "grammar_practice", **quota}
-        )
     snapshot = asdict(source)
     deadline = now + timedelta(seconds=settings.EXERCISE_GENERATION_TIMEOUT_SECONDS)
     session = GrammarPracticeSession(
@@ -364,9 +328,8 @@ async def create_session(
             target_language=plan.target_language,
             date=now.date(),
             deadline=deadline,
-            status=(
-                "released" if session.status == "failed" else "reserved" if limited else "bypassed"
-            ),
+            # The request tracks the generation lifecycle (reserved -> consumed/released).
+            status="released" if session.status == "failed" else "reserved",
         )
     )
     await db.commit()

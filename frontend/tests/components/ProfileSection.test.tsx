@@ -50,8 +50,6 @@ const defaultUser = {
   is_verified: true,
   bio: 'Hello world',
   learning_goals: [] as string[],
-  subscription_status: 'active' as const,
-  subscription_ends_at: null,
 }
 
 // Query helpers – the component renders labels without htmlFor, so we locate inputs
@@ -343,7 +341,6 @@ describe('ProfileSection', () => {
           display_name: 'Updated Name',
           email: 'updated@example.com',
           avatar: 'data:image/png;base64,QQ==',
-          subscription_status: 'past_due',
         }),
     })
     render(<ProfileSection />)
@@ -358,7 +355,6 @@ describe('ProfileSection', () => {
       displayName: 'Updated Name',
       email: 'updated@example.com',
       avatar: 'data:image/png;base64,QQ==',
-      subscription_status: 'past_due',
     })
   })
 

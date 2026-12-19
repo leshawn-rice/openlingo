@@ -4,18 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { isSubscribed, useAuthStore } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
-import { useFreemiumStore } from '@/store/freemium'
-import { useConfigStore } from '@/store/config'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
 import NoPlanBanner from '@/components/plan/NoPlanBanner'
 import { Pagination } from '@/components/ui/pagination'
 import { PageLoading } from '@/components/ui/page-loading'
-import { useFreemiumAccessRecovery } from '@/lib/freemium-access'
 import {
   practiceRequest,
   PracticeRequestError,
@@ -107,9 +101,6 @@ function Catalog({
   const languageReady =
     !useLanguageStore.getState().needsRefresh &&
     !useLanguageStore.getState().isSwitching
-  const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const { freemiumTrialActive } = useTrialStatus()
   const [data, setData] = useState<PracticeLibrary | PracticeHistory | null>(
     null
   )
@@ -127,37 +118,6 @@ function Catalog({
   const [needsReconciliation, setNeedsReconciliation] = useState(false)
   const operation = useRef<AbortController | null>(null)
   const creating = useRef(false)
-  const { accessDenied, reportAccessDenied } =
-    useFreemiumAccessRecovery('grammar_practice')
-  const wasDenied = useRef(false)
-  useEffect(() => {
-    if (wasDenied.current && !accessDenied) setRetry((n) => n + 1)
-    wasDenied.current = accessDenied
-  }, [accessDenied])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const unsubscribe = useFreemiumStore.subscribe((state, previous) => {
-      if (
-        !data?.limited ||
-        data.quota.remaining > 0 ||
-        state.lastFetch <= 0 ||
-        (previous.status?.grammar_practice_remaining ?? 0) > 0 ||
-        (state.status?.grammar_practice_remaining ?? 0) <= 0
-      )
-        return
-      // Only a confirmed unavailable -> available transition reconciles the catalog.
-      // A conflicting catalog refresh cannot rearm itself via another positive status read.
-      void settlePractice(scope, controller.signal).then((current) => {
-        if (current) setRetry((n) => n + 1)
-      })
-    })
-    return () => {
-      controller.abort()
-      unsubscribe()
-    }
-  }, [data, scope])
-
   useEffect(() => {
     if (retryAt <= Date.now()) return
     const timer = setTimeout(() => setClock(Date.now()), retryAt - Date.now())
@@ -191,7 +151,6 @@ function Catalog({
         if (!topicId && result.target_language !== language)
           throw new PracticeRequestError(409, 'study_context_changed')
         setData(result)
-        void useFreemiumStore.getState().fetchStatus(true)
       })
       .catch(async (e: unknown) => {
         if (!(await settlePractice(scope, controller.signal))) return
@@ -300,7 +259,6 @@ function Catalog({
         setPending(null)
         if (e.code === 'practice_in_progress' && e.sessionId)
           setConflictingSession(e.sessionId)
-        else if (e.code === 'freemium_exhausted') reportAccessDenied()
         else {
           const changed = e.status === 409 || e.status === 404
           setContextChanged(changed)
@@ -323,11 +281,6 @@ function Catalog({
   const history = data && 'topic' in data ? data : null
   const activeSession = conflictingSession ?? history?.topic.active_session_id
   const library = data && 'topics' in data ? data : null
-  const unlimited =
-    !stripeEnabled || isSubscribed(user, stripeEnabled) || freemiumTrialActive
-  const blocked =
-    accessDenied ||
-    (!unlimited && !!(data?.limited && data.quota.remaining <= 0))
 
   if (!data && !error && !pending) return <PageLoading />
   if (library && !library.study_plan_id && library.total === 0)
@@ -402,8 +355,6 @@ function Catalog({
       )}
       {data && (
         <>
-          <FreemiumQuotaBanner feature="grammar_practice" />
-          {blocked && <PaywallBanner feature="grammar_practice" compact />}
           {!data.study_plan_id && (
             <div className="border-fl-border bg-fl-surface flex flex-wrap items-center justify-between gap-4 border p-4">
               <p className="text-fl-muted-2 text-sm">{t('noPlan')}</p>
@@ -475,7 +426,6 @@ function Catalog({
                   disabled={
                     busy ||
                     !!pending ||
-                    blocked ||
                     !history.study_plan_id ||
                     !languageReady ||
                     history.target_language !== language ||
@@ -528,14 +478,6 @@ function Catalog({
             prevLabel={common('back')}
             nextLabel={common('next')}
           />
-          {blocked && (
-            <button
-              className="fl-btn-secondary"
-              onClick={() => setRetry((n) => n + 1)}
-            >
-              {common('retry')}
-            </button>
-          )}
         </>
       )}
     </div>

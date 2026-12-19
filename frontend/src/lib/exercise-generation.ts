@@ -1,14 +1,8 @@
 import { apiFetch } from '@/lib/api'
-import { getFreemiumAccessFailure } from '@/lib/freemium-access'
 
 type Feature = 'listening' | 'reading'
 type Failure =
-  | 'failed'
-  | 'timeout'
-  | 'unavailable'
-  | 'noActivePlan'
-  | 'contextChanged'
-  | 'exhausted'
+  'failed' | 'timeout' | 'unavailable' | 'noActivePlan' | 'contextChanged'
 
 export interface ExerciseContext {
   study_plan_id: number
@@ -80,8 +74,6 @@ async function request<T>(
   }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null)
-    const access = getFreemiumAccessFailure(response.status, body, feature)
-    if (access) throw new ExerciseGenerationError(access)
     const detail =
       body && typeof body === 'object'
         ? (body as { detail?: unknown }).detail

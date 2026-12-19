@@ -1,4 +1,4 @@
-# AGENTS.md — FreeLingo
+# AGENTS.md — OpenLingo
 
 **Current version: 1.14.65**
 
@@ -14,7 +14,7 @@
 ## Non-negotiable invariants
 
 - Users can learn multiple languages simultaneously. Each language has isolated plans, progress, flashcards, conversations, competencies, and learning attempts.
-- Profile, settings, subscription, quotas, conversation limits, and LLM memories are global per user. `memories.study_plan_id` records provenance only.
+- Profile, settings, quotas, conversation limits, and LLM memories are global per user. `memories.study_plan_id` records provenance only.
 - The canonical default target language is `en-GB`. `en-US` is supported but is never a fallback default.
 - Resource-owned operations derive language and progress ownership from their persisted study plan, not mutable client state.
 - Resource-owned STT requires a user-owned study plan and always sends an explicit recognition language.
@@ -63,12 +63,12 @@ Use the narrowest relevant spec first:
 - Buttons, action hierarchy and interaction states: [`buttons.instructions.md`](specs/buttons.instructions.md).
 - Modal sizing, focus, scrolling and dismissal: [Modals](specs/modals.instructions.md).
 - Public landing and static project site: `public-site.instructions.md`.
-- Mobile app integration, localized legal documents, and Apple Associated Domains: [`mobile.instructions.md`](specs/mobile.instructions.md).
+- Mobile app integration and localized legal documents: [`mobile.instructions.md`](specs/mobile.instructions.md).
 - Technical SEO and Search Console: `seo.instructions.md`.
 - Platform and languages: `platform.instructions.md`, `target-language.instructions.md`, `multi-language.instructions.md`, `add-target-language.instructions.md`, `add-ui-native-language.instructions.md`.
 - Learning: `study-plan.instructions.md`, `learning-resources.instructions.md`, `grammar-practice.instructions.md`, `situations.instructions.md`, `listening.instructions.md`, `reading.instructions.md`, `games.instructions.md`.
 - Speech and AI: `speech-services.instructions.md`, `voice-conversation.instructions.md`, `memories.instructions.md`, `prompts.instructions.md`, `llm-error-handling.instructions.md`.
-- Access and community: `subscriptions-freemium.instructions.md`, `feedback.instructions.md`, `reviews.instructions.md`, `whats-new.instructions.md`.
+- Access and community: `quotas-maintenance.instructions.md`, `feedback.instructions.md`, `reviews.instructions.md`, `whats-new.instructions.md`.
 - Internal admin usage metrics: `admin-analytics.instructions.md`.
 - Admin marketing campaigns, audience snapshots, language batches, and delivery: `marketing.instructions.md`.
 - Contracts and operations: `database-models.instructions.md`, `services.instructions.md`, `api-endpoints.instructions.md`, `rate-limiting.instructions.md`, `docker.instructions.md`, `umami.instructions.md`.
@@ -82,7 +82,7 @@ discovery tools; shell commands, edits, external tools, and further delegation a
 - `study-plan-reviewer`: placement, curriculum scheduling, lessons, progression, and completion.
 - `practice-reviewer`: Reading, Listening, games, flashcards, and learning resources.
 - `conversation-reviewer`: Lingu conversations, streaming, voice, speech services, and memories.
-- `access-reviewer`: authentication, authorization, subscriptions, quotas, and rate limits.
+- `access-reviewer`: authentication, authorization, quotas, and rate limits.
 - `language-isolation-reviewer`: cross-language ownership, language switching, and global versus
   language-scoped state.
 
@@ -93,7 +93,7 @@ discovery tools; shell commands, edits, external tools, and further delegation a
   and trivial edits. Use independent reviewers in parallel when multiple domains are affected.
 - Use reviewers during design when a change affects important invariants, and on the resulting
   implementation when review can expose regressions. Do not repeatedly review unchanged code.
-- Add `access-reviewer` when authorization, entitlements, quota accounting, or rate limiting changes.
+- Add `access-reviewer` when authorization, quota accounting, or rate limiting changes.
   Add `language-isolation-reviewer` when ownership, language selection, persisted associations, or
   language-sensitive client state changes. These reviewers cover their cross-cutting concerns;
   the functional reviewer owns the domain behavior.

@@ -5,19 +5,6 @@ import { SUPPORTED_LOCALES } from '@/lib/locales'
 import en from '../../../messages/en.json'
 
 const messageKeys = [
-  'assessment.voiceTrialLabel',
-  'assessment.voiceTrialTitle',
-  'assessment.voiceTrialDesc',
-  'assessment.voiceTrialStart',
-  'assessment.voiceTrialSkip',
-  'assessment.voiceFreeAction',
-  'assessment.voiceLimitReached',
-  'assessment.voiceDemoCheck',
-  'assessment.voiceFreeDemoSaved',
-  'assessment.voiceIncludedDemoSaved',
-  'assessment.voiceDemoOffer',
-  'assessment.voiceOfferCheck',
-  'assessment.voiceOpen',
   'conversation.dailyBalance',
   'conversation.weeklyBalance',
   'conversation.dailyReset',
@@ -25,14 +12,7 @@ const messageKeys = [
   'conversation.sessionEndedInactive',
   'conversation.sessionEndedDuration',
   'conversation.sessionEndedBalance',
-  'conversation.demoDuration',
-  'conversation.freeBalance',
-  'conversation.demoSaved',
   'conversation.quotaExceededWeekly',
-  'conversation.trialBanner',
-  'conversation.trialCtaLabel',
-  'conversation.trialCtaTitle',
-  'conversation.trialCtaDesc',
   'conversation.errorTranscription',
   'conversation.errorResponse',
   'conversation.errorSpeech',
@@ -49,7 +29,7 @@ const messageKeys = [
 const english = createTranslator({ locale: 'en', messages: en })
 
 describe.each(SUPPORTED_LOCALES)('voice messages in %s', (locale) => {
-  it('renders translated trial and error messages without English fallback', async () => {
+  it('renders translated voice and error messages without English fallback', async () => {
     const messages = (await import(`../../../messages/${locale}.json`)).default
     const t = createTranslator({
       locale,

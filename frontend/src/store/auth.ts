@@ -1,18 +1,6 @@
 import { create } from 'zustand'
 
 import { TOUR_STORAGE_KEY } from '@/lib/onboarding-tour'
-import { useConfigStore } from '@/store/config'
-
-export type SubscriptionStatus =
-  | 'none'
-  | 'incomplete'
-  | 'incomplete_expired'
-  | 'trialing'
-  | 'active'
-  | 'past_due'
-  | 'canceled'
-  | 'unpaid'
-  | 'paused'
 
 export interface User {
   id: number
@@ -31,47 +19,7 @@ export interface User {
   is_verified?: boolean
   bio?: string | null
   learning_goals?: string[] | null
-  subscription_status?: SubscriptionStatus
-  subscription_ends_at?: string | null
-  cancel_at_period_end?: boolean
-  trial_used?: boolean
-  assessment_voice_trial_used?: boolean
-  freemium_trial_ends_at?: string | null
-  freemium_trial_used?: boolean
   dismissed_dashboard_banner_revision?: number | null
-}
-
-/** Returns true when the user has an active/trialing subscription, or when Stripe is disabled (self-hosted). */
-export function isSubscribed(
-  user: User | null,
-  stripeEnabled: boolean
-): boolean {
-  if (!stripeEnabled) return true
-  if (!user) return false
-  return (
-    user.subscription_status === 'active' ||
-    user.subscription_status === 'trialing'
-  )
-}
-
-export function needsPaymentRecovery(
-  user: Pick<User, 'subscription_status'> | null
-): boolean {
-  return (
-    user?.subscription_status === 'past_due' ||
-    user?.subscription_status === 'unpaid' ||
-    user?.subscription_status === 'paused'
-  )
-}
-
-export function isFreemiumTrialActive(
-  user: User | null,
-  stripeEnabled: boolean
-): boolean {
-  if (!stripeEnabled) return false
-  if (!useConfigStore.getState().freemiumTrialEnabled) return false
-  if (!user?.freemium_trial_ends_at) return false
-  return new Date(user.freemium_trial_ends_at) > new Date()
 }
 
 type LanguagePreferenceField = 'ui_locale' | 'native_language'

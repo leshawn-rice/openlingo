@@ -28,9 +28,7 @@ from app.services.games import (
     create_game,
     expire_generations,
     game_output,
-    game_quota,
     generate_game,
-    limited_access,
     lock_user,
     now_utc,
     owned_game,
@@ -79,8 +77,6 @@ async def game_catalog(
         "target_language": plan.target_language,
         "level": plan.cefr_level,
         "modes": modes,
-        "quota": await game_quota(db, user.id),
-        "limited": limited_access(user),
         "history": [game_output(s) for s in history],
         "total": await db.scalar(select(func.count()).select_from(GameSession).where(*filters)),
     }

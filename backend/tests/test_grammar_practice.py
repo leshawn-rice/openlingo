@@ -10,9 +10,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import func, select, text, update
 
-from app.core.config import Settings, settings
 from app.data.grammar import get_grammar_topic, get_grammar_topics
-from app.models.game import GameAdmission
 from app.models.grammar_practice import (
     GrammarPracticeRequest,
     GrammarPracticeSession,
@@ -108,11 +106,6 @@ async def answer(db, user, session, index, value=0):
     return await practice.answer_session(
         db, user.id, session.id, PracticeAnswer(index=index, value=value)
     )
-
-
-@pytest.fixture(autouse=True)
-def unlimited_by_default(monkeypatch):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
 
 
 @pytest.fixture
@@ -468,93 +461,8 @@ async def test_abandoned_answers_and_old_plan_history_aggregate_per_topic(
     assert await db_session.scalar(select(func.sum(Progress.xp_earned))) == 0
 
 
-async def test_quota_is_global_independent_durable_and_reads_are_free(
-    client, db_session, test_user_with_plan, monkeypatch, no_background
-):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 1)
-    user, headers = test_user_with_plan
-    plan = await db_session.scalar(select(StudyPlan))
-    first = await ready_practice(db_session, user, plan)
-    await practice.abandon_session(db_session, user.id, first.id)
-    response = await client.post(
-        f"/api/grammar-practice/topics/{first.topic_id}/sessions",
-        headers=headers,
-        json=creation(plan).model_dump(mode="json"),
-    )
-    assert response.status_code == 402
-    assert response.json()["detail"] == {
-        "reason": "freemium_exhausted",
-        "feature": "grammar_practice",
-        "remaining": 0,
-        "limit": 1,
-    }
-    assert (
-        await client.get(f"/api/grammar-practice/sessions/{first.id}", headers=headers)
-    ).status_code == 200
-    status = (await client.get("/api/freemium/status", headers=headers)).json()
-    assert status["grammar_practice_remaining"] == 0
-    assert status["grammar_practice_limit"] == 1
-    assert await db_session.scalar(select(func.count()).select_from(GameAdmission)) == 0
-    request_id, topic_id = first.id, first.topic_id
-    body = creation(plan, request_id)
-    await db_session.delete(plan)
-    await db_session.commit()
-    assert (await practice.practice_quota(db_session, user.id))["remaining"] == 0
-    retry = await client.post(
-        f"/api/grammar-practice/topics/{topic_id}/sessions",
-        headers=headers,
-        json=body.model_dump(mode="json"),
-    )
-    assert retry.status_code == 409
-    assert (await db_session.get(GrammarPracticeRequest, request_id)).session_id is None
-
-
-async def test_consumed_quota_cannot_be_bypassed_by_switching_languages(
-    client, db_session, test_user_with_plan, monkeypatch, no_background
-):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 1)
-    user, headers = test_user_with_plan
-    plan = await db_session.scalar(select(StudyPlan))
-    session = await ready_practice(db_session, user, plan)
-    other = await make_study_plan(
-        db_session, user_id=user.id, target_language="fr-FR", cefr_level="A1"
-    )
-    await db_session.execute(
-        update(UserLanguage)
-        .where(UserLanguage.user_id == user.id)
-        .values(is_active=UserLanguage.id == other.user_language_id)
-    )
-    await db_session.commit()
-    topic = await add_topic(db_session, user, other)
-    response = await client.post(
-        f"/api/grammar-practice/topics/{topic.id}/sessions",
-        headers=headers,
-        json=creation(other).model_dump(mode="json"),
-    )
-    assert response.status_code == 402
-    history = (
-        await client.get(f"/api/grammar-practice/topics/{session.topic_id}", headers=headers)
-    ).json()
-    assert history["study_plan_id"] is None
-    assert history["target_language"] == plan.target_language
-    assert history["total"] == 1
-    assert await db_session.scalar(select(func.count()).select_from(GrammarPracticeRequest)) == 1
-
-
-@pytest.mark.parametrize("bypass", ["active", "trialing", "freemium_trial", "stripe_disabled"])
-async def test_bypass_still_writes_tombstone_without_consuming_quota(
-    db_session, test_user_with_plan, monkeypatch, bypass
-):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", bypass != "stripe_disabled")
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 0)
+async def test_creation_writes_tombstone_without_consuming_quota(db_session, test_user_with_plan):
     user, _ = test_user_with_plan
-    if bypass in ("active", "trialing"):
-        user.subscription_status = bypass
-    elif bypass == "freemium_trial":
-        user.freemium_trial_ends_at = practice.now_utc() + timedelta(days=1)
-    await db_session.commit()
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
     body = creation(plan)
@@ -562,7 +470,7 @@ async def test_bypass_still_writes_tombstone_without_consuming_quota(
     assert created
     request_id, topic_id, user_id = session.id, topic.id, user.id
     receipt = await db_session.get(GrammarPracticeRequest, request_id)
-    assert receipt.status == "bypassed"
+    assert receipt.status == "reserved"
     await db_session.delete(plan)
     await db_session.commit()
     await db_session.refresh(receipt)
@@ -570,22 +478,6 @@ async def test_bypass_still_writes_tombstone_without_consuming_quota(
     with pytest.raises(HTTPException) as exc:
         await practice.create_session(db_session, user, topic_id, body)
     assert exc.value.status_code == 409
-
-
-async def test_zero_free_limit_blocks_generation_but_not_library(
-    db_session, test_user_with_plan, monkeypatch
-):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 0)
-    user, _ = test_user_with_plan
-    plan = await db_session.scalar(select(StudyPlan))
-    topic = await add_topic(db_session, user, plan)
-    with pytest.raises(HTTPException) as exc:
-        await practice.create_session(db_session, user, topic.id, creation(plan))
-    assert exc.value.status_code == 402
-    assert exc.value.detail["remaining"] == exc.value.detail["limit"] == 0
-    assert await db_session.scalar(select(func.count()).select_from(GrammarPracticeTopic)) == 1
-    assert await db_session.scalar(select(func.count()).select_from(GrammarPracticeRequest)) == 0
 
 
 async def test_maintenance_only_blocks_new_generation(
@@ -612,8 +504,6 @@ async def test_maintenance_only_blocks_new_generation(
 async def test_expiration_releases_slot_and_retry_never_restarts(
     client, db_session, test_user_with_plan, monkeypatch, no_background
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 1)
     user, headers = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -623,7 +513,6 @@ async def test_expiration_releases_slot_and_retry_never_restarts(
     session.deadline = expired
     (await db_session.get(GrammarPracticeRequest, session.id)).deadline = expired
     await db_session.commit()
-    assert (await practice.practice_quota(db_session, user.id))["remaining"] == 1
     response = await client.get(f"/api/grammar-practice/sessions/{session.id}", headers=headers)
     assert response.json()["status"] == "failed"
     assert response.json()["error"] == "timeout"
@@ -638,7 +527,6 @@ async def test_expiration_releases_slot_and_retry_never_restarts(
 async def test_generation_failure_releases_reservation(
     db_session, test_user_with_plan, monkeypatch, worker_db, failure
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -650,9 +538,6 @@ async def test_generation_failure_releases_reservation(
         "timeout" if isinstance(failure, LLMTimeoutError) else "generation_failed"
     )
     assert (await db_session.get(GrammarPracticeRequest, session.id)).status == "released"
-    assert (await practice.practice_quota(db_session, user.id))[
-        "remaining"
-    ] == settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY
 
 
 async def test_review_is_independent_bounded_and_input_is_data(
@@ -682,7 +567,6 @@ async def test_review_is_independent_bounded_and_input_is_data(
 async def test_late_worker_cannot_publish_and_generation_has_no_open_transaction(
     db_session, test_user_with_plan, monkeypatch, worker_db
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -704,7 +588,6 @@ async def test_late_worker_cannot_publish_and_generation_has_no_open_transaction
 async def test_generation_publishes_only_independently_approved_content(
     db_session, test_user_with_plan, monkeypatch, worker_db
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -730,7 +613,6 @@ async def test_generation_publishes_only_independently_approved_content(
 async def test_generated_context_over_budget_cannot_publish(
     db_session, test_user_with_plan, monkeypatch, worker_db
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -776,7 +658,6 @@ async def test_activity_failure_rolls_back_answer_and_completion(
 async def test_midnight_generation_consumes_reservation_day_and_answers_capture_one_date(
     db_session, test_user_with_plan, monkeypatch, worker_db
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -789,12 +670,6 @@ async def test_midnight_generation_consumes_reservation_day_and_answers_capture_
     await practice.generate_session(session.id)
     receipt = await db_session.get(GrammarPracticeRequest, session.id)
     assert receipt.status == "consumed" and receipt.date == before.date()
-    assert (await practice.practice_quota(db_session, user.id, before))[
-        "remaining"
-    ] == settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY - 1
-    assert (await practice.practice_quota(db_session, user.id, after))[
-        "remaining"
-    ] == settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY
     clock = iter([before, after])
     monkeypatch.setattr(practice, "now_utc", lambda: next(clock))
     await answer(db_session, user, session, 0)
@@ -806,7 +681,6 @@ async def test_midnight_generation_consumes_reservation_day_and_answers_capture_
 async def test_oversized_source_fails_durably_without_provider_or_charge(
     db_session, test_user_with_plan, monkeypatch
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -851,11 +725,6 @@ def test_invalid_cloze_contract_is_rejected(field, value):
     challenge[field] = value
     with pytest.raises(ValidationError):
         FillBlankChallenge.model_validate(challenge)
-
-
-def test_config_rejects_negative_grammar_quota():
-    with pytest.raises(ValidationError, match="Freemium quota"):
-        Settings(FREEMIUM_GRAMMAR_PRACTICE_DAILY=-1)
 
 
 @pytest.mark.parametrize("count", [0, 4, 6])
@@ -921,7 +790,6 @@ async def test_noncanonical_accepted_cloze_variant_is_correct_and_preserves_cano
 async def test_pending_generation_keeps_captured_context_after_selection_changes(
     db_session, test_user_with_plan, monkeypatch, worker_db, change, historical_plans
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -979,7 +847,6 @@ async def test_pending_generation_keeps_captured_context_after_selection_changes
 async def test_deletion_during_pending_generation_cannot_revive_session_or_reservation(
     db_session, test_user_with_plan, monkeypatch, worker_db, deleted
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, _ = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
     topic = await add_topic(db_session, user, plan)
@@ -1014,9 +881,6 @@ async def test_deletion_during_pending_generation_cannot_revive_session_or_reser
     receipt = await db_session.get(GrammarPracticeRequest, session_id)
     assert receipt.session_id is None
     assert receipt.status == "released"
-    assert (await practice.practice_quota(db_session, user.id))["remaining"] == (
-        settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY
-    )
     with pytest.raises(HTTPException) as exc:
         await practice.create_session(db_session, user, topic_id, body)
     assert exc.value.status_code == 409

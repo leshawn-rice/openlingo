@@ -22,19 +22,20 @@ class TestGetRealIp:
 
         assert _get_real_ip(request) == "192.168.1.100"
 
-    def test_x_forwarded_for_multiple_ips(self):
+    def test_x_forwarded_for_uses_nearest_proxy_entry(self):
+        # A client can prepend any value; only the right-most entry was added by a proxy.
         request = MagicMock()
-        request.headers = {"X-Forwarded-For": "192.168.1.100, 10.0.0.2, 172.16.0.1"}
+        request.headers = {"X-Forwarded-For": "spoofed, 10.0.0.2, 172.16.0.1"}
         request.client = None
 
-        assert _get_real_ip(request) == "192.168.1.100"
+        assert _get_real_ip(request) == "172.16.0.1"
 
     def test_x_forwarded_for_with_spaces(self):
         request = MagicMock()
         request.headers = {"X-Forwarded-For": "  10.0.0.1 , 192.168.1.1  "}
         request.client = None
 
-        assert _get_real_ip(request) == "10.0.0.1"
+        assert _get_real_ip(request) == "192.168.1.1"
 
     def test_falls_back_to_client_host(self):
         request = MagicMock()

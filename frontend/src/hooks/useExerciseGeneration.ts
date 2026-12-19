@@ -20,7 +20,6 @@ export function useExerciseGeneration<T>({
   setPageState,
   setError,
   dismissTooltip,
-  onAccessDenied,
 }: {
   feature: 'listening' | 'reading'
   language: string | undefined
@@ -32,7 +31,6 @@ export function useExerciseGeneration<T>({
   ) => void
   setError: (error: string) => void
   dismissTooltip: () => void
-  onAccessDenied?: () => void
 }) {
   const t = useTranslations('exerciseGeneration')
   const active = useRef<AbortController | null>(null)
@@ -139,11 +137,7 @@ export function useExerciseGeneration<T>({
           setPageState('no-plan')
           return
         }
-        if (code === 'exhausted') {
-          onAccessDenied?.()
-        } else {
-          setError(t(code))
-        }
+        setError(t(code))
         setPageState('idle')
       } finally {
         if (active.current === controller) active.current = null
@@ -162,7 +156,6 @@ export function useExerciseGeneration<T>({
       onExercise,
       t,
       sessionVersion,
-      onAccessDenied,
     ]
   )
 

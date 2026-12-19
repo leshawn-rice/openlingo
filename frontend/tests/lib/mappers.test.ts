@@ -18,13 +18,6 @@ describe('mapUser', () => {
     is_verified: true,
     bio: 'Hello',
     learning_goals: ['travel', 'work'],
-    subscription_status: 'active' as const,
-    subscription_ends_at: '2025-12-31',
-    trial_used: true,
-    assessment_voice_trial_used: false,
-    freemium_trial_ends_at: null,
-    freemium_trial_used: false,
-    cancel_at_period_end: false,
     dismissed_dashboard_banner_revision: 4,
   }
 
@@ -46,14 +39,7 @@ describe('mapUser', () => {
       is_verified: true,
       bio: 'Hello',
       learning_goals: ['travel', 'work'],
-      subscription_status: 'active',
-      subscription_ends_at: '2025-12-31',
-      trial_used: true,
-      assessment_voice_trial_used: false,
-      freemium_trial_ends_at: null,
-      freemium_trial_used: false,
       ui_locale: null,
-      cancel_at_period_end: false,
       dismissed_dashboard_banner_revision: 4,
     })
   })
@@ -70,11 +56,6 @@ describe('mapUser', () => {
       is_verified: true,
       bio: 'old bio',
       learning_goals: ['travel'],
-      subscription_status: 'trialing',
-      subscription_ends_at: '2025-06-01',
-      trial_used: true,
-      freemium_trial_ends_at: '2026-07-15T00:00:00',
-      freemium_trial_used: true,
     }
 
     const patchResponse = {
@@ -93,11 +74,6 @@ describe('mapUser', () => {
     expect(user.bio).toBe('old bio')
     expect(mapUser({ ...patchResponse, bio: null }, current).bio).toBeNull()
     expect(user.learning_goals).toEqual(['travel'])
-    expect(user.subscription_status).toBe('trialing')
-    expect(user.subscription_ends_at).toBe('2025-06-01')
-    expect(user.trial_used).toBe(true)
-    expect(user.freemium_trial_ends_at).toBe('2026-07-15T00:00:00')
-    expect(user.freemium_trial_used).toBe(true)
   })
 
   it('uses safe defaults when no current user and optional fields missing', () => {
@@ -117,12 +93,6 @@ describe('mapUser', () => {
     expect(user.is_verified).toBe(true)
     expect(user.bio).toBeNull()
     expect(user.learning_goals).toBeNull()
-    expect(user.subscription_status).toBe('none')
-    expect(user.subscription_ends_at).toBeNull()
-    expect(user.trial_used).toBeUndefined()
-    expect(user.assessment_voice_trial_used).toBe(false)
-    expect(user.freemium_trial_ends_at).toBeNull()
-    expect(user.freemium_trial_used).toBe(false)
     expect(user.dismissed_dashboard_banner_revision).toBeNull()
   })
 
@@ -140,43 +110,6 @@ describe('mapUser', () => {
     ).toBeUndefined()
   })
 
-  it.each(
-    [undefined, null, 'false', 'true', 0, 1, {}, []].map((value) => ({ value }))
-  )(
-    'keeps unknown trial eligibility for an unverified API flag ($value)',
-    ({ value }) => {
-      expect(
-        mapUser({ ...rawFull, trial_used: value }).trial_used
-      ).toBeUndefined()
-      expect(
-        mapUser({ ...rawFull, trial_used: value }, null).trial_used
-      ).toBeUndefined()
-    }
-  )
-
-  it.each([true, false])(
-    'honors explicit trial_used=%s over a previous value',
-    (value) => {
-      const current = { ...mapUser(rawFull), trial_used: !value }
-      expect(
-        mapUser({ ...rawFull, trial_used: value }, current).trial_used
-      ).toBe(value)
-    }
-  )
-
-  it.each([true, false, undefined])(
-    'preserves verified or unknown trial eligibility in a partial PATCH (%s)',
-    (value) => {
-      const current = { ...mapUser(rawFull), trial_used: value }
-      expect(mapUser({ id: current.id }, current).trial_used).toBe(value)
-      for (const invalid of [null, 'false', 0, {}]) {
-        expect(
-          mapUser({ id: current.id, trial_used: invalid }, current).trial_used
-        ).toBe(value)
-      }
-    }
-  )
-
   it('prefers API data over current user when both present', () => {
     const current: User = {
       id: 1,
@@ -188,8 +121,6 @@ describe('mapUser', () => {
       avatar: 'old.png',
       bio: 'old',
       learning_goals: ['old'],
-      subscription_status: 'canceled',
-      trial_used: true,
     }
 
     const apiData = {
@@ -202,8 +133,6 @@ describe('mapUser', () => {
       avatar: 'new.png',
       bio: 'new bio',
       learning_goals: ['new'],
-      subscription_status: 'active',
-      trial_used: false,
     }
 
     const user = mapUser(apiData, current)
@@ -213,8 +142,6 @@ describe('mapUser', () => {
     expect(user.avatar).toBe('new.png')
     expect(user.bio).toBe('new bio')
     expect(user.learning_goals).toEqual(['new'])
-    expect(user.subscription_status).toBe('active')
-    expect(user.trial_used).toBe(false)
   })
 
   it('preserves explicit null avatar from API response', () => {

@@ -53,18 +53,11 @@ vi.mock('@/lib/api', () => ({ apiFetch: mocks.apiFetch }))
 vi.mock('@/components/ui/page-loading', () => ({
   PageLoading: () => <div data-testid="loading" />,
 }))
-vi.mock('@/components/billing/PaywallBanner', () => ({
-  PaywallBanner: () => <div data-testid="paywall" />,
-}))
-vi.mock('@/components/billing/FreemiumQuotaBanner', () => ({
-  FreemiumQuotaBanner: () => null,
-}))
 
 import ConversationPage from '@/app/(app)/conversation/page'
 import { LessonVoicePracticeButton } from '@/components/lesson/LessonVoicePracticeButton'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
 import { useLanguageStore } from '@/store/language'
 import { getLanguageByCode } from '@/lib/target-languages'
 
@@ -83,29 +76,6 @@ function detail(overrides: Record<string, unknown> = {}) {
 
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status })
-}
-
-function setVoiceQuota(remaining: number) {
-  useFreemiumStore.setState({
-    loaded: true,
-    lastFetch: Date.now(),
-    status: {
-      trial_active: false,
-      trial_ends_at: null,
-      chat_remaining: 5,
-      chat_limit: 5,
-      lessons_remaining: 3,
-      lessons_limit: 3,
-      listening_remaining: 3,
-      listening_limit: 3,
-      reading_remaining: 3,
-      reading_limit: 3,
-      games_remaining: 3,
-      games_limit: 3,
-      voice_remaining_seconds: remaining,
-      voice_limit_seconds: 300,
-    },
-  })
 }
 
 beforeEach(() => {
@@ -129,15 +99,13 @@ beforeEach(() => {
       role: 'user',
       conversation_max_duration: 30,
       conversation_inactivity_timeout: 3,
-      subscription_status: 'none',
     },
   })
-  useConfigStore.setState({ stripeEnabled: false, maintenanceMode: false })
+  useConfigStore.setState({ maintenanceMode: false })
   useLanguageStore.setState({
     activeLanguage: getLanguageByCode('en-GB') ?? null,
     userLanguages: [],
   })
-  useFreemiumStore.setState({ status: null, loaded: false })
 })
 
 afterEach(() => cleanup())
@@ -181,14 +149,10 @@ describe('Lesson practice entry', () => {
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/conversation?lesson=7')
   })
 
-  it('uses the persisted lesson language and ignores unrelated chat and demo context', async () => {
+  it('uses the persisted lesson language and ignores unrelated chat context', async () => {
     sessionStorage.setItem(
       'voice_context',
       JSON.stringify([{ role: 'user', content: 'Other chat' }])
-    )
-    sessionStorage.setItem(
-      'assessment_voice_trial',
-      JSON.stringify({ token: 'old-demo' })
     )
     render(<ConversationPage />)
     await screen.findByTestId('voice')
@@ -202,7 +166,6 @@ describe('Lesson practice entry', () => {
         initialContext: undefined,
       })
     )
-    expect(mocks.voice.mock.lastCall?.[0].voiceTrialToken).toBeUndefined()
     expect(mocks.apiFetch.mock.calls.map(([url]) => url)).toEqual([
       '/api/lessons/7',
     ])
@@ -289,53 +252,6 @@ describe('Lesson practice entry', () => {
     expect(mocks.voice).not.toHaveBeenCalled()
   })
 
-  it('keeps the existing voice paywall when the free quota is exhausted', async () => {
-    useConfigStore.setState({ stripeEnabled: true })
-    setVoiceQuota(0)
-    render(<ConversationPage />)
-    await screen.findByTestId('paywall')
-    expect(
-      screen.getByText('conversation.freeBalance conversation.weeklyReset')
-    ).toBeVisible()
-    expect(mocks.voice).not.toHaveBeenCalled()
-  })
-
-  it.each(['ordinary', 'lesson', 'demo'] as const)(
-    'uses refreshed voice balance for %s without discarding the independent demo credential',
-    async (mode) => {
-      mocks.params = mode === 'lesson' ? 'lesson=7' : ''
-      useConfigStore.setState({ stripeEnabled: true })
-      setVoiceQuota(120)
-      if (mode === 'demo') {
-        sessionStorage.setItem(
-          'assessment_voice_trial',
-          JSON.stringify({ token: 'demo-token' })
-        )
-      }
-      render(<ConversationPage />)
-      await screen.findByTestId('voice')
-      act(() => setVoiceQuota(0))
-      if (mode === 'demo') {
-        expect(screen.getByTestId('voice')).toBeInTheDocument()
-        expect(
-          mocks.voice.mock.lastCall?.[0].voiceTrialDurationSeconds
-        ).toBeUndefined()
-        expect(screen.queryByTestId('paywall')).toBeNull()
-        expect(mocks.voice.mock.lastCall?.[0].voiceTrialToken).toBe(
-          'demo-token'
-        )
-      } else {
-        expect(screen.getByTestId('paywall')).toBeInTheDocument()
-        expect(screen.queryByTestId('voice')).toBeNull()
-      }
-      expect(
-        mocks.apiFetch.mock.calls.filter(
-          ([url]) => url === '/api/freemium/status'
-        )
-      ).toHaveLength(1)
-    }
-  )
-
   it('discards lesson metadata from a replaced authentication session', async () => {
     let oldBody!: (value: unknown) => void
     mocks.apiFetch
@@ -357,55 +273,6 @@ describe('Lesson practice entry', () => {
     expect(mocks.voice).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
-
-  it.each([
-    [false, 'expiry'],
-    [true, 'expiry'],
-    [false, 'toggle'],
-    [true, 'toggle'],
-  ] as const)(
-    'preserves admitted voice sessions (active: %s) when trial access changes by %s',
-    async (active, boundary) => {
-      vi.useFakeTimers()
-      try {
-        useConfigStore.setState({
-          stripeEnabled: true,
-          freemiumTrialEnabled: true,
-        })
-        useAuthStore.setState({
-          user: {
-            ...useAuthStore.getState().user!,
-            freemium_trial_ends_at: new Date(Date.now() + 1000).toISOString(),
-          },
-        })
-        setVoiceQuota(0)
-        await act(async () => {
-          render(<ConversationPage />)
-        })
-        expect(screen.getByTestId('voice')).toBeInTheDocument()
-        if (active) {
-          act(() => mocks.voice.mock.lastCall?.[0].onSessionActiveChange(true))
-        }
-        if (boundary === 'expiry') {
-          await act(async () => vi.advanceTimersByTimeAsync(1000))
-        } else {
-          act(() => useConfigStore.setState({ freemiumTrialEnabled: false }))
-        }
-        if (active) {
-          expect(screen.getByTestId('voice')).toBeInTheDocument()
-          expect(screen.queryByTestId('paywall')).toBeNull()
-          act(() => mocks.voice.mock.lastCall?.[0].onSessionActiveChange(false))
-          expect(screen.getByTestId('voice')).toBeInTheDocument()
-          expect(screen.queryByTestId('paywall')).toBeNull()
-        } else {
-          expect(screen.getByTestId('paywall')).toBeInTheDocument()
-          expect(screen.queryByTestId('voice')).toBeNull()
-        }
-      } finally {
-        vi.useRealTimers()
-      }
-    }
-  )
 
   it('keeps maintenance gating', async () => {
     useConfigStore.setState({ maintenanceMode: true })
@@ -455,10 +322,6 @@ describe('Grammar voice practice entry', () => {
       'voice_context',
       JSON.stringify([{ role: 'user', content: 'Old chat' }])
     )
-    sessionStorage.setItem(
-      'assessment_voice_trial',
-      JSON.stringify({ token: 'old-demo' })
-    )
     mocks.apiFetch.mockResolvedValue(response(grammarDetail))
     render(<ConversationPage />)
     await screen.findByTestId('voice')
@@ -476,7 +339,6 @@ describe('Grammar voice practice entry', () => {
         initialContext: undefined,
       })
     )
-    expect(mocks.voice.mock.lastCall?.[0].voiceTrialToken).toBeUndefined()
     act(() =>
       useLanguageStore.setState({
         activeLanguage: getLanguageByCode('de-DE') ?? null,
@@ -507,18 +369,17 @@ describe('Grammar voice practice entry', () => {
     }
   )
 
-  it('retries metadata without changing source or bypassing voice access', async () => {
+  it('retries metadata without changing source', async () => {
     mocks.params = `grammarPractice=${id}`
     mocks.apiFetch
       .mockRejectedValueOnce(new Error('Network'))
       .mockResolvedValue(response(grammarDetail))
-    useConfigStore.setState({ stripeEnabled: true })
-    setVoiceQuota(0)
     render(<ConversationPage />)
     await screen.findByRole('alert')
-    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
-    await screen.findByTestId('paywall')
     expect(mocks.voice).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+    await screen.findByTestId('voice')
+    expect(mocks.voice.mock.lastCall?.[0].grammarPracticeSessionId).toBe(id)
   })
 
   it('discards a pending grammar context when authentication is replaced', async () => {
@@ -694,7 +555,6 @@ describe('Ordinary conversation loading', () => {
         initialContext: start ? messages : undefined,
         cefrLevel: switchPlan ? null : 'A2',
       })
-      expect(mocks.voice.mock.lastCall?.[0].voiceTrialToken).toBeUndefined()
     }
   )
 
@@ -743,33 +603,4 @@ describe('Ordinary conversation loading', () => {
       vi.useRealTimers()
     }
   })
-
-  it.each([undefined, false])(
-    'preserves the assessment trial context and start choice (%s)',
-    async (autoStart) => {
-      mocks.params = ''
-      sessionStorage.setItem(
-        'assessment_voice_trial',
-        JSON.stringify({
-          token: 'trial-token',
-          autoStart,
-          durationSeconds: 120,
-          cefrLevel: 'B1',
-          targetLanguage: 'fr-FR',
-        })
-      )
-      render(<ConversationPage />)
-      await screen.findByTestId('voice')
-      expect(mocks.voice).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          trialMode: true,
-          voiceTrialToken: 'trial-token',
-          voiceTrialDurationSeconds: 120,
-          autoStart: autoStart !== false,
-          cefrLevel: 'B1',
-          targetLanguage: 'fr-FR',
-        })
-      )
-    }
-  )
 })

@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   useAuthStore.setState({ accessToken: 'test-token', user: null })
-  useConfigStore.setState({ loaded: true, stripeEnabled: false })
+  useConfigStore.setState({ loaded: true })
   useLoadingStore.setState({ count: 0, complete: false })
   const pendingProfile = new Promise<Response>((resolve) => {
     finishProfile = resolve

@@ -67,8 +67,6 @@ describe('FeedbackPage unread labels', () => {
         learning_goals: [],
         conversation_max_duration: 30,
         conversation_inactivity_timeout: 3,
-        subscription_status: 'active',
-        subscription_ends_at: null,
       },
     })
   })

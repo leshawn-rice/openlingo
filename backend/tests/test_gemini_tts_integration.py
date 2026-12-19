@@ -370,7 +370,6 @@ def startup_stubs(monkeypatch):
     monkeypatch.setattr(main_module, "os", SimpleNamespace(makedirs=directories))
     monkeypatch.setattr(main_module, "WhisperSTTService", stt)
     monkeypatch.setattr(settings, "SECRET_KEY", "test-startup-secret-at-least-32-characters")
-    monkeypatch.setattr(settings, "REVENUECAT_ENABLED", False)
     monkeypatch.setattr(settings, "TTS_PROVIDER", "gemini")
     monkeypatch.setattr(settings, "STT_PROVIDER", "local")
     return SimpleNamespace(migrations=migrations, directories=directories, stt=stt)

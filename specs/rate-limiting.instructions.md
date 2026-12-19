@@ -7,9 +7,9 @@ applyTo: "backend/app/main.py, backend/app/core/{config,limiter}.py, backend/app
 
 ## Integration
 
-FreeLingo uses SlowAPI with Redis storage from `REDIS_URL`. `RATE_LIMIT_ENABLED` enables or disables
+OpenLingo uses SlowAPI with Redis storage from `REDIS_URL`. `RATE_LIMIT_ENABLED` enables or disables
 enforcement and is forwarded by both Compose files. It defaults to enabled and does not control
-subscription quotas. The limiter object and standard SlowAPI exception handler are registered on the FastAPI
+per-user usage quotas. The limiter object and standard SlowAPI exception handler are registered on the FastAPI
 application.
 
 The limiter configures `60/minute` as its default, but the application does not install
@@ -24,7 +24,8 @@ canonical reference for limit values.
 All limits are IP-based. `_get_real_ip` resolves the key in this order:
 
 1. `X-Real-IP`.
-2. First address in `X-Forwarded-For`.
+2. Last (right-most) address in `X-Forwarded-For`, which the nearest proxy appended. The left-most
+   entry is client-controlled and is never used.
 3. Socket client host.
 
 The production reverse proxy must replace trusted forwarding headers rather than accept arbitrary
@@ -56,7 +57,6 @@ flashcard CRUD/review, library reads, suspension and reverse-side preferences, a
 - `POST /api/assessment/submit`: `10/minute`.
 - `POST /api/assessment/free-write`: `10/minute`.
 - `POST /api/assessment/complete`: `10/minute`.
-- `POST /api/assessment/voice-trial`: `10/minute`.
 - `GET /api/assessment/level-test/questions/{plan_id}`: `5/minute`.
 - `POST /api/assessment/level-test/submit`: `10/minute`.
 - `POST /api/study-plan/generate`: `10/minute`.
@@ -105,7 +105,7 @@ which is separate from Games. Saved reads and answers do not consume generation 
 
 Catalog reads do not consume the weekly per-user Situations allowance. Starts use
 `/ws/conversation` and its existing protections below, with the additional feature quota defined in
-`subscriptions-freemium.instructions.md`.
+`quotas-maintenance.instructions.md`.
 
 ## Listening and Reading
 
@@ -130,7 +130,7 @@ and honor `Retry-After` when present; generation itself remains limited to `5/mi
 Assessment and comprehension start-signal limits are listed with their respective domains above.
 Measurement semantics and delivery rules belong to `umami.instructions.md`.
 
-## Memories, community, contact, and billing
+## Memories, community, and contact
 
 - `POST /api/memories`: `10/minute`.
 - `DELETE /api/memories`: `10/minute` for clearing the collection; single-memory deletion remains
@@ -147,14 +147,11 @@ Measurement semantics and delivery rules belong to `umami.instructions.md`.
 - Preparing or discarding a marketing campaign and starting a batch selection: `10/minute` per route. Reading
   the audience or campaign status: `60/minute` per route. These HTTP limits are independent of
   the shared [SMTP sending pace](marketing.instructions.md).
-- `POST /api/billing/webhook`: `200/minute`.
-- `POST /api/billing/revenuecat/webhook`: `200/minute`.
-- `POST /api/billing/sync` and `POST /api/billing/revenuecat/sync/{user_id}`: `10/minute` each.
 
 ## WebSocket
 
 `/ws/conversation` is not decorated by SlowAPI. It is constrained by first-message JWT validation,
-subscription/freemium and maintenance policy, global voice quotas, maximum session duration, and
+maintenance policy, global voice quotas, maximum session duration, and
 inactivity timeout. These controls are not equivalent to a connection-attempt IP rate limit.
 
 ## 429 response

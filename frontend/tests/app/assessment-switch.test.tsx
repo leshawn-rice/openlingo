@@ -8,13 +8,11 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AssessmentPage from '@/app/(app)/assessment/page'
-import AssessmentVoiceOffer from '@/components/assessment/AssessmentVoiceOffer'
 import { useLanguageStore } from '@/store/language'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
 import { useLoadingStore } from '@/store/loading'
 import { getLanguageByCode } from '@/lib/target-languages'
-import { formatVoiceDuration } from '@/lib/voice-duration'
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
@@ -35,14 +33,6 @@ function deferred<T>() {
 }
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status })
-const unlimitedQuota = {
-  daily_remaining_seconds: null,
-  weekly_remaining_seconds: null,
-  sessions_this_week: 0,
-  sessions_limit: 0,
-  tokens_this_month: 0,
-  tokens_monthly_limit: 0,
-}
 const bank = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].flatMap((difficulty) =>
   Array.from({ length: 15 }, (_, i) => ({
     id: `${difficulty}-${i}`,
@@ -94,7 +84,6 @@ beforeEach(() => {
   useConfigStore.setState({
     loaded: true,
     analyticsEnabled: true,
-    stripeEnabled: false,
     maintenanceMode: false,
   })
   useLoadingStore.setState({ count: 0 })
@@ -127,249 +116,6 @@ async function answerQuestions(count: number, finish = true) {
     }
   }
 }
-
-describe('Assessment voice offer', () => {
-  const free = { trial_active: false, voice_remaining_seconds: 120 }
-  const noBalance = { ...free, voice_remaining_seconds: 0 }
-  const learner = {
-    id: 1,
-    username: 'learner',
-    displayName: 'Learner',
-    role: 'user' as const,
-    conversation_max_duration: 900,
-    conversation_inactivity_timeout: 60,
-  }
-
-  const scenarios: {
-    status: {
-      trial_active: boolean
-      trial_ends_at?: string
-      voice_remaining_seconds: number
-    } | null
-    quota: Record<string, number | undefined>
-    actionSeconds?: number
-    sessionLimit?: number
-    demoSeconds?: number
-    missingTokenDuration?: boolean
-    blocked?: boolean
-  }[] = [
-    { status: free, quota: {}, actionSeconds: 120 },
-    { status: free, quota: { daily_remaining_seconds: 35 }, actionSeconds: 35 },
-    {
-      status: free,
-      quota: { weekly_remaining_seconds: 14 },
-      actionSeconds: 14,
-    },
-    { status: free, quota: {}, sessionLimit: 63, actionSeconds: 63 },
-    { status: free, quota: { daily_remaining_seconds: undefined } },
-    { status: noBalance, quota: {}, demoSeconds: 83 },
-    {
-      status: noBalance,
-      quota: { weekly_remaining_seconds: 29 },
-      demoSeconds: 29,
-    },
-    { status: noBalance, quota: {}, missingTokenDuration: true },
-    { status: noBalance, quota: { weekly_remaining_seconds: undefined } },
-    { status: null, quota: {} },
-    { status: free, quota: { weekly_remaining_seconds: 0 }, blocked: true },
-    {
-      status: noBalance,
-      quota: { sessions_this_week: 3, sessions_limit: 3 },
-      blocked: true,
-    },
-    {
-      status: free,
-      quota: { tokens_this_month: 50, tokens_monthly_limit: 50 },
-      blocked: true,
-    },
-    {
-      status: {
-        ...free,
-        trial_active: true,
-        trial_ends_at: '2099-01-01T00:00:00Z',
-      },
-      quota: {},
-    },
-  ]
-  it.each(scenarios)('resolves the voice offer: %j', async (scenario) => {
-    const { status, quota } = scenario
-    useConfigStore.setState({ stripeEnabled: true })
-    useAuthStore.getState().setUser({
-      ...learner,
-      conversation_max_duration:
-        scenario.sessionLimit ?? learner.conversation_max_duration,
-    })
-    vi.mocked(fetch).mockImplementation(async (url) => {
-      if (url === '/api/study-plan/current')
-        return json({ cefr_level: 'B1', created_at: '2026-01-01' })
-      if (String(url).startsWith('/api/assessment/bank'))
-        return json({ questions: bank })
-      if (url === '/api/assessment/voice-trial')
-        return json({
-          plan_id: 8,
-          cefr_level: 'B1',
-          voice_trial: {
-            available: true,
-            token: 'offer',
-            duration_seconds: scenario.missingTokenDuration ? undefined : 83,
-          },
-        })
-      if (url === '/api/freemium/status')
-        return status ? json(status) : json({}, 503)
-      if (url === '/api/auth/quota')
-        return json({ ...unlimitedQuota, ...quota })
-      return json({}, 404)
-    })
-    render(<AssessmentPage />)
-    expect(await screen.findByText('voiceOfferCheck')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /voiceOpen/ }))
-    await screen.findByText('voiceTrialSkip')
-    await waitFor(() => expect(useLoadingStore.getState().count).toBe(0))
-
-    if (scenario.blocked) {
-      expect(await screen.findByText('voiceLimitReached')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /voiceOpen/ })).toBeEnabled()
-    }
-    const demo = scenario.demoSeconds
-    if (status?.trial_active) {
-      expect(
-        await screen.findByText('voiceIncludedDemoSaved')
-      ).toBeInTheDocument()
-    } else if (status?.voice_remaining_seconds) {
-      expect(await screen.findByText(/freeBalance/)).toHaveTextContent(
-        `freeBalance: ${formatVoiceDuration(120, 'en')} voiceFreeDemoSaved`
-      )
-    } else if (demo) {
-      expect(
-        await screen.findByText(
-          `voiceDemoOffer: ${formatVoiceDuration(demo, 'en')}`
-        )
-      ).toBeInTheDocument()
-    } else if (status?.voice_remaining_seconds === 0) {
-      expect(await screen.findByText('voiceDemoCheck')).toBeInTheDocument()
-    } else {
-      expect(screen.getByText('voiceOfferCheck')).toBeInTheDocument()
-    }
-    const action = scenario.actionSeconds
-      ? `voiceFreeAction: ${formatVoiceDuration(scenario.actionSeconds, 'en')}`
-      : 'voiceOpen'
-    fireEvent.click(await screen.findByRole('button', { name: `${action} →` }))
-    expect(push).toHaveBeenCalledWith('/conversation')
-    const handoff = sessionStorage.getItem('assessment_voice_trial')
-    if (!status || status.voice_remaining_seconds === 0) {
-      const payload = JSON.parse(handoff!)
-      expect(payload).toMatchObject({
-        token: 'offer',
-        autoStart: Boolean(demo),
-        planId: 8,
-        targetLanguage: 'en-GB',
-      })
-      expect(payload.durationSeconds).toBe(
-        scenario.missingTokenDuration ? undefined : 83
-      )
-    } else {
-      expect(handoff).toBeNull()
-      expect(JSON.parse(sessionStorage.getItem('voice_context')!)).toEqual({
-        sessionVersion: useAuthStore.getState().sessionVersion,
-        userId: learner.id,
-        planId: 8,
-        targetLanguage: 'en-GB',
-        messages: [{ role: 'user', content: expect.stringContaining('level') }],
-      })
-    }
-  })
-
-  it('updates the general voice quota at UTC midnight without refocusing', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-11-28T23:59:59Z'))
-    const dailyBalance = vi.fn().mockReturnValueOnce(0).mockReturnValue(60)
-    vi.mocked(fetch).mockImplementation(async (url) =>
-      url === '/api/auth/quota'
-        ? json({ ...unlimitedQuota, daily_remaining_seconds: dailyBalance() })
-        : json(free)
-    )
-    await act(async () => {
-      render(<AssessmentVoiceOffer demoSeconds={83} onOpen={vi.fn()} />)
-    })
-    expect(screen.getByText('voiceLimitReached')).toBeInTheDocument()
-    await act(() => vi.advanceTimersByTimeAsync(1000))
-    expect(dailyBalance).toHaveBeenCalledTimes(2)
-    expect(screen.queryByText('voiceLimitReached')).toBeNull()
-  })
-
-  it('ignores a previous session’s pending voice balance and quota', async () => {
-    const oldQuota = deferred<Response>()
-    const oldStatus = deferred<Response>()
-    useConfigStore.setState({ stripeEnabled: true })
-    useAuthStore.getState().setUser(learner)
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const authorization = new Headers(options?.headers).get('Authorization')
-      const firstUser = authorization === 'Bearer token'
-      if (!firstUser && authorization !== 'Bearer new-session')
-        return json({}, 401)
-      if (url === '/api/languages') {
-        if (firstUser) return json(summary())
-        return json({
-          languages: [
-            {
-              target_language: 'de-DE',
-              is_active: true,
-              plan: {
-                id: 20,
-                cefr_level: 'B1',
-                progress_day: 0,
-                total_days: 48,
-                completion_pct: 0,
-              },
-              progress: null,
-            },
-          ],
-        })
-      }
-      if (url === '/api/study-plan/current')
-        return json({ cefr_level: 'B1', created_at: '2026-01-01' })
-      if (String(url).startsWith('/api/assessment/bank'))
-        return json({ questions: bank })
-      if (url === '/api/assessment/voice-trial')
-        return json({
-          plan_id: firstUser ? 8 : 20,
-          cefr_level: 'B1',
-          voice_trial: {
-            available: true,
-            token: 'offer',
-            duration_seconds: 83,
-          },
-        })
-      if (url === '/api/freemium/status')
-        return firstUser ? oldStatus.promise : json(free)
-      if (url === '/api/auth/quota')
-        return firstUser ? oldQuota.promise : json(unlimitedQuota)
-      return json({}, 404)
-    })
-    render(<AssessmentPage />)
-    fireEvent.click(await screen.findByRole('button', { name: /voiceOpen/ }))
-    await screen.findByText('voiceTrialSkip')
-    act(() => {
-      useAuthStore.getState().startSession('new-session')
-      useAuthStore.getState().setUser({ ...learner, id: 2 })
-    })
-    await screen.findByRole('button', { name: 'retake' })
-    fireEvent.click(screen.getByRole('button', { name: /voiceOpen/ }))
-    const action = `voiceFreeAction: ${formatVoiceDuration(120, 'en')} →`
-    await screen.findByRole('button', { name: action })
-    await act(async () => {
-      oldQuota.resolve(json({ ...unlimitedQuota, daily_remaining_seconds: 0 }))
-      oldStatus.resolve(json(noBalance))
-    })
-    fireEvent.click(screen.getByRole('button', { name: action }))
-    expect(sessionStorage.getItem('assessment_voice_trial')).toBeNull()
-    expect(JSON.parse(sessionStorage.getItem('voice_context')!)).toMatchObject({
-      userId: 2,
-      planId: 20,
-      targetLanguage: 'de-DE',
-    })
-  })
-})
 
 describe('Assessment evaluation recovery', () => {
   const shortBank = bank.filter((q) => q.difficulty === 'A2').slice(0, 2)
@@ -873,7 +619,9 @@ describe('Assessment start analytics', () => {
     const grammar = screen.getByRole('checkbox', { name: 'goals.grammar' })
     fireEvent.click(grammar)
     expect(grammar).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: 'goals.vocabulary' })).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: 'goals.vocabulary' })
+    ).toBeChecked()
     expect(
       vi
         .mocked(fetch)
@@ -949,7 +697,6 @@ describe('Assessment provisional language switches', () => {
         invalidationVersion: version,
       })
       expect(push).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem('assessment_voice_trial')).toBeNull()
     }
   )
 
@@ -1083,12 +830,7 @@ describe('Assessment provisional language switches', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
-  it.each([
-    { stage: 'offer', voiceOffer: true, uncertain: false },
-    { stage: 'offer', voiceOffer: true, uncertain: true },
-    { stage: 'reconciling', voiceOffer: true, uncertain: false },
-    { stage: 'reconciling', voiceOffer: false, uncertain: false },
-  ])(
+  it.each([{ stage: 'reconciling', voiceOffer: false, uncertain: false }])(
     'recovers an external invalidation without repeating completion ($stage, voice: $voiceOffer, uncertain: $uncertain)',
     async ({ stage, voiceOffer, uncertain }) => {
       let active = 'en-GB'
@@ -1156,7 +898,6 @@ describe('Assessment provisional language switches', () => {
         screen.queryByRole('button', { name: /voiceOpen/ })
       ).not.toBeInTheDocument()
       expect(push).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem('assessment_voice_trial')).toBeNull()
       recover = true
       fireEvent.click(screen.getByRole('button', { name: 'retry' }))
       expect(await screen.findByText('B2')).toBeInTheDocument()
@@ -1177,53 +918,6 @@ describe('Assessment provisional language switches', () => {
       ).toHaveLength(1)
     }
   )
-
-  it('recovers its own failed summary before enabling the committed voice offer', async () => {
-    let recover = false
-    vi.mocked(fetch).mockImplementation(async (url) => {
-      if (url === '/api/study-plan/current') return json(null)
-      if (String(url).startsWith('/api/assessment/bank'))
-        return json({ questions: bank })
-      if (url === '/api/languages')
-        return recover ? json(summary()) : json({}, 503)
-      if (url === '/api/auth/quota') return json(unlimitedQuota)
-      if (url === '/api/freemium/status')
-        return json({ trial_active: false, voice_remaining_seconds: 0 })
-      if (url === '/api/assessment/complete')
-        return json({
-          plan_id: 8,
-          cefr_level: 'A1',
-          voice_trial: {
-            available: true,
-            token: 'trial',
-            duration_seconds: 300,
-          },
-        })
-      return json({}, 404)
-    })
-    render(<AssessmentPage />)
-    fireEvent.click(
-      await screen.findByRole('button', { name: /beginnerOption/ })
-    )
-    fireEvent.click(screen.getByRole('button', { name: /startMyPlan/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('errorMessage')
-    expect(
-      screen.queryByRole('button', { name: /voiceOpen/ })
-    ).not.toBeInTheDocument()
-    recover = true
-    fireEvent.click(screen.getByRole('button', { name: 'retry' }))
-    await screen.findByText(/^voiceDemoOffer:/)
-    fireEvent.click(screen.getByRole('button', { name: /voiceOpen/ }))
-    expect(push).toHaveBeenCalledWith('/conversation')
-    expect(
-      JSON.parse(sessionStorage.getItem('assessment_voice_trial')!)
-    ).toMatchObject({ token: 'trial', planId: 8, targetLanguage: 'en-GB' })
-    expect(
-      vi
-        .mocked(fetch)
-        .mock.calls.filter(([url]) => url === '/api/assessment/complete')
-    ).toHaveLength(1)
-  })
 
   it('resumes the next-question timer after a rejected switch', async () => {
     const change = deferred<Response>()
@@ -1371,38 +1065,28 @@ describe('Assessment provisional language switches', () => {
         body.resolve(
           operation === 'evaluate'
             ? evaluation
-            : {
-                plan_id: 8,
-                cefr_level: 'A1',
-                voice_trial: {
-                  available: true,
-                  token: 'trial',
-                  duration_seconds: 300,
-                },
-              }
+            : { plan_id: 8, cefr_level: 'A1' }
         )
       )
       expect(screen.queryByText('resultStep')).not.toBeInTheDocument()
-      expect(screen.queryByText('voiceTrialTitle')).not.toBeInTheDocument()
+      expect(push).not.toHaveBeenCalled()
       await act(async () => {
         change.resolve(json({}, 429))
         expect(await switching).toBe(false)
       })
-      expect(
-        await screen.findByText(
-          operation === 'evaluate' ? 'resultStep' : 'voiceTrialTitle'
-        )
-      ).toBeInTheDocument()
+      if (operation === 'evaluate')
+        expect(await screen.findByText('resultStep')).toBeInTheDocument()
+      else await waitFor(() => expect(push).toHaveBeenCalledWith('/plan'))
       expect(
         vi
           .mocked(fetch)
           .mock.calls.filter(([url]) => url === `/api/assessment/${operation}`)
       ).toHaveLength(1)
-      expect(push).not.toHaveBeenCalled()
+      if (operation === 'evaluate') expect(push).not.toHaveBeenCalled()
     }
   )
 
-  it.each([false, true])(
+  it.each([false])(
     'discards old completion after A → B → A (voice offer: %s)',
     async (voiceOffer) => {
       const oldSummary = deferred<Response>()

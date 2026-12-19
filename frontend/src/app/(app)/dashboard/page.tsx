@@ -6,15 +6,12 @@ import { useTranslations } from 'next-intl'
 import { Check } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
 import { trackDashboardLink } from '@/lib/analytics'
-import { isSubscribed, useAuthStore } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { useProgressStore } from '@/store/progress'
 import { useLanguageStore } from '@/store/language'
-import { useConfigStore } from '@/store/config'
 import OnboardingTour from '@/components/tour/OnboardingTour'
 import WhatsNew from '@/components/whats-new/WhatsNew'
 import { PageLoading } from '@/components/ui/page-loading'
-import { BillingSection } from '@/components/settings/BillingSection'
-import { TrialExpiredNotice } from '@/components/billing/TrialExpiredNotice'
 import { DashboardAnnouncement } from '@/components/dashboard/DashboardAnnouncement'
 import {
   ProgressOverview,
@@ -47,7 +44,6 @@ export default function DashboardPage() {
   const tTarget = useTranslations('targetLanguages')
   const tError = useTranslations('error')
   const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
 
   const {
     streak,
@@ -266,8 +262,6 @@ export default function DashboardPage() {
     ? totalDays
     : Math.min(progressDay + 1, totalDays)
   const vocabularyProgressPct = Math.round(vocabularyProgress * 100)
-  const showSubscriptionCard =
-    stripeEnabled && !isSubscribed(user, stripeEnabled)
 
   function getPerformanceLabel(value: number) {
     if (value < 0.5) return t('performanceNeedsPractice')
@@ -279,7 +273,6 @@ export default function DashboardPage() {
     <>
       <OnboardingTour />
       <WhatsNew />
-      <TrialExpiredNotice />
       <div
         className="mx-auto max-w-4xl p-6"
         onClick={(event) => {
@@ -702,12 +695,6 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
-
-        {showSubscriptionCard && (
-          <div className="mb-6">
-            <BillingSection />
-          </div>
-        )}
 
         {/* Quick actions */}
         <div className="flex flex-wrap gap-2">

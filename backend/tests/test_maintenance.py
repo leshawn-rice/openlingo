@@ -92,10 +92,10 @@ async def test_maintenance_unauthenticated_gets_401(client):
 
 
 @pytest.mark.asyncio
-async def test_maintenance_mode_returns_503_on_subscription_endpoint(
+async def test_maintenance_mode_returns_503_on_gated_endpoints(
     client, admin_user, test_user, db_session
 ):
-    """When maintenance mode is ON, subscription-gated endpoints return 503."""
+    """When maintenance mode is ON, maintenance-gated endpoints return 503."""
     from tests.conftest import make_study_plan
 
     user, user_headers = test_user
@@ -116,16 +116,16 @@ async def test_maintenance_mode_returns_503_on_subscription_endpoint(
     admin, admin_headers = admin_user
     await client.patch("/api/admin/maintenance", headers=admin_headers)
 
-    # Chat — require_subscription
+    # Chat
     r = await client.get("/api/chat/conversations", headers=user_headers)
     assert r.status_code == 503
     assert "maintenance" in r.json()["detail"].lower()
 
-    # Listening — require_subscription
+    # Listening
     r = await client.get("/api/listening/next", headers=user_headers)
     assert r.status_code == 503
 
-    # Reading — require_subscription
+    # Reading
     r = await client.get("/api/reading/next", headers=user_headers)
     assert r.status_code == 503
 
@@ -135,7 +135,7 @@ async def test_maintenance_mode_returns_503_on_subscription_endpoint(
 
 @pytest.mark.asyncio
 async def test_maintenance_off_endpoints_work(client, admin_user, test_user_with_plan):
-    """When maintenance mode is OFF, subscription endpoints behave normally."""
+    """When maintenance mode is OFF, gated endpoints behave normally."""
     # Ensure off
     admin, admin_headers = admin_user
     # Turn off if on (idempotent — we don't know the state)
@@ -146,7 +146,6 @@ async def test_maintenance_off_endpoints_work(client, admin_user, test_user_with
     _, headers = test_user_with_plan
 
     r = await client.get("/api/chat/conversations", headers=headers)
-    # Without STRIPE_ENABLED, subscription check never fires → 200 OK
     assert r.status_code == 200
 
 

@@ -105,7 +105,7 @@ def main() -> None:
     document["accessors"] = kept_accessors
     document["bufferViews"] = kept_views
     document["buffers"] = [{"byteLength": len(packed)}]
-    document["asset"]["generator"] = "FreeLingo Lingu web export"
+    document["asset"]["generator"] = "OpenLingo Lingu web export"
     encoded = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode()
     encoded += b" " * (-len(encoded) % 4)
     packed.extend(b"\0" * (-len(packed) % 4))

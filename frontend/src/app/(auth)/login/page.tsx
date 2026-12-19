@@ -7,10 +7,7 @@ import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
-import {
-  checkoutNavigationHref,
-  getSelectedPlan,
-} from '@/lib/checkout-navigation'
+import { authNavigationHref } from '@/lib/auth-navigation'
 import { loginReturnHref } from '@/lib/login-navigation'
 import { mapUser } from '@/lib/mappers'
 import { useAuthStore } from '@/store/auth'
@@ -22,7 +19,6 @@ function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const registered = searchParams.get('registered') === 'true'
-  const selectedPlan = getSelectedPlan(searchParams.get('plan'))
   const from = searchParams.get('from')
   const invite = searchParams.get('invite')
   const allowRegistration = useConfigStore((s) => s.allowRegistration)
@@ -116,12 +112,7 @@ function LoginForm() {
         if (obsolete()) return
         const needsOnboarding = mappedUser.learning_goals === null
         router.push(
-          selectedPlan
-            ? checkoutNavigationHref(
-                needsOnboarding ? '/onboarding' : '/settings/plan',
-                selectedPlan
-              )
-            : loginReturnHref(from, window.location.hash, needsOnboarding)
+          loginReturnHref(from, window.location.hash, needsOnboarding)
         )
       } catch {
         if (obsolete()) return
@@ -130,7 +121,7 @@ function LoginForm() {
         if (!obsolete()) setLoading(false)
       }
     },
-    [email, password, router, selectedPlan, from, startSession, setUser, t]
+    [email, password, router, from, startSession, setUser, t]
   )
 
   return (
@@ -140,13 +131,13 @@ function LoginForm() {
         <div className="mb-10 flex flex-col items-center">
           <Image
             src="/logo.png"
-            alt="FreeLingo"
+            alt="OpenLingo"
             width={100}
             height={100}
             className="mb-4"
           />
           <h1 className="text-fl-fg font-code text-xl font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </h1>
           <p className="text-fl-caption text-fl-muted-2 mt-1 font-mono tracking-widest uppercase">
             {tCommon('tagline')}
@@ -267,7 +258,7 @@ function LoginForm() {
             <p className="text-fl-label text-fl-muted-2 mt-6 text-center font-mono tracking-wide">
               {t('noAccount')}{' '}
               <Link
-                href={checkoutNavigationHref('/register', selectedPlan, invite)}
+                href={authNavigationHref('/register', invite)}
                 className="text-fl-muted-1 hover:text-fl-fg transition-colors"
               >
                 {t('register')}

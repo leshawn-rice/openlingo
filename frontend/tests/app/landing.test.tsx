@@ -30,19 +30,9 @@ vi.mock('next/link', () => ({
 
 vi.mock('next-intl', () => ({
   useLocale: () => 'en',
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => {
-    if (key === 'priceOriginal') return `${values?.price}/${values?.period}`
-    if (key === 'priceAmount') return `${values?.amount} EUR`
-    if (key === 'pricingDesc') return `${key} ${values?.days}`
+  useTranslations: () => (key: string) => {
     return key
   },
-}))
-
-vi.mock('@/lib/landing-subscription', () => ({
-  getLandingSubscriptionState: async () => ({
-    subscribed: true,
-    trialUsed: false,
-  }),
 }))
 
 vi.mock('@/components/ui/landing-faq', () => ({
@@ -81,10 +71,6 @@ let reviewSummary: ReviewPublicSummary
 beforeEach(() => {
   config = {
     allow_registration: true,
-    stripe_enabled: false,
-    stripe_trial_days: 7,
-    price_monthly: 10,
-    price_yearly: 100,
   }
   configStatus = 200
   reviews = []
@@ -245,7 +231,7 @@ describe('Landing Home', () => {
       )
       expect(app.applicationCategory).toBe('EducationalApplication')
       expect(website.about['@id']).toBe(app['@id'])
-      expect(app.url).toBe('https://freelingo.app/')
+      expect(app.url).toBe('https://openlingo.info/')
       expect(app.inLanguage).toBe('en')
       expect(app.aggregateRating).toBeUndefined()
       expect(app.review).toBeUndefined()
@@ -274,128 +260,12 @@ describe('Landing Home', () => {
     links.forEach((link) => expect(link).toHaveAttribute('href', '/register'))
   })
 
-  it('preserves all public pricing signup links and plan selection when enabled', async () => {
-    config.stripe_enabled = true
-    render(await Home())
-    const links = screen.getAllByRole('link', { name: 'startFree' })
-    expect(links).toHaveLength(2)
-    links.forEach((link) => expect(link).toHaveAttribute('href', '/register'))
-    expect(screen.getByRole('link', { name: 'planFreeCta' })).toHaveAttribute(
-      'href',
-      '/register'
-    )
-    expect(
-      screen.getByRole('link', { name: 'ctaRegister planMonthlyName' })
-    ).toHaveAttribute('href', '/register?plan=monthly')
-    const yearly = screen.getAllByRole('link', {
-      name: 'ctaRegister planYearlyName',
-    })
-    expect(yearly).toHaveLength(2)
-    yearly.forEach((link) =>
-      expect(link).toHaveAttribute('href', '/register?plan=yearly')
-    )
-  })
-
-  it('distinguishes the study plan from limited lessons and games', async () => {
-    config.stripe_enabled = true
-    render(await Home())
-
-    const table = screen.getByRole('table')
-    expect(screen.getByText('pricingContext')).toBeInTheDocument()
-    for (const [feature, expected] of [
-      ['freeFeature.lessons', ['limitedLabel', 'yes', 'yes']],
-      ['freeFeature.games', ['limitedLabel', 'yes', 'yes']],
-      ['freeFeature.f2', ['yes', 'yes', 'yes']],
-      ['planFeature.feature1', ['no', 'yes', 'yes']],
-      ['planFeature.feature2', ['no', 'no', 'yes']],
-    ] as const) {
-      const header = within(table).getByRole('rowheader', { name: feature })
-      expect(header).toHaveAttribute('scope', 'row')
-      const cells = within(header.closest('tr')!).getAllByRole('cell')
-      expect(cells).toHaveLength(3)
-      cells.forEach((cell, i) => expect(cell).toHaveAccessibleName(expected[i]))
-    }
-    expect(within(table).queryByText('freeFeature.l5')).toBeNull()
-  })
-
-  it('renders the configured prices and strikes out only higher reference prices', async () => {
-    config.stripe_enabled = true
-    config.total_price_monthly = 12
-    config.total_price_yearly = 100
-    const { container } = render(await Home())
-    const pricing = within(container.querySelector<HTMLElement>('#pricing')!)
-    expect(pricing.getByText('10 EUR')).toBeVisible()
-    expect(pricing.getByText('100 EUR')).toBeVisible()
-    expect(pricing.getByText('12/month')).toHaveClass('line-through')
-    expect(pricing.queryByText('100/year')).toBeNull()
-  })
-
-  it.each([0, 7])(
-    'shows card-trial terms only when configured trial days are positive: %s',
-    async (days) => {
-      config.stripe_enabled = true
-      config.stripe_trial_days = days
-      render(await Home())
-
-      expect(
-        screen.getByText(
-          days > 0 ? `pricingDesc ${days}` : 'pricingDescTrialUsed'
-        )
-      ).toBeVisible()
-      expect(screen.queryAllByText('paywallNoCharge')).toHaveLength(
-        days > 0 ? 2 : 0
-      )
-      expect(screen.queryAllByText('paywallNoChargeTrialUsed')).toHaveLength(
-        days > 0 ? 0 : 2
-      )
-      expect(screen.queryAllByText('ctaRegister')).toHaveLength(
-        days > 0 ? 3 : 0
-      )
-    }
-  )
-
-  it.each([true, false])(
-    'describes the no-card signup period independently of Stripe trial days: %s',
-    async (freemiumTrialEnabled) => {
-      config.stripe_enabled = true
-      config.stripe_trial_days = 0
-      config.freemium_trial_enabled = freemiumTrialEnabled
-      render(await Home())
-
-      expect(screen.queryAllByText('freeTrialNote')).toHaveLength(
-        freemiumTrialEnabled ? 2 : 0
-      )
-      expect(screen.queryAllByText('freeNote')).toHaveLength(
-        freemiumTrialEnabled ? 0 : 2
-      )
-      expect(
-        screen.getByText(
-          freemiumTrialEnabled ? 'planFreeTrialDesc' : 'planFreeDesc'
-        )
-      ).toBeInTheDocument()
-      expect(screen.getByText('pricingDescTrialUsed')).toBeInTheDocument()
-      expect(screen.queryByText('trialBadge')).toBeNull()
-      expect(screen.queryByText('ctaRegister')).toBeNull()
-      expect(screen.queryByText('paywallNoCharge')).toBeNull()
-    }
-  )
-
-  it('does not advertise a signup trial when billing is disabled', async () => {
-    config.freemium_trial_enabled = true
+  it('does not advertise a signup trial or pricing', async () => {
     render(await Home())
 
     expect(screen.queryByText('freeTrialNote')).toBeNull()
     expect(screen.queryByText('planFreeTrialDesc')).toBeNull()
     expect(screen.queryByText('pricingTitle')).toBeNull()
-  })
-
-  it('does not invent a Stripe trial when its duration is missing', async () => {
-    config.stripe_enabled = true
-    delete config.stripe_trial_days
-    render(await Home())
-
-    expect(screen.queryByText('trialBadge')).toBeNull()
-    expect(screen.getAllByText('ctaRegisterTrialUsed')).toHaveLength(3)
   })
 
   it('keeps Cloud access distinct from closed registration on the current instance', async () => {
@@ -407,46 +277,14 @@ describe('Landing Home', () => {
     expect(screen.queryByText('pricingTitle')).toBeNull()
     expect(
       within(modes).getByRole('link', { name: 'modes.cloud.cta' })
-    ).toHaveAttribute('href', 'https://freelingo.app/login')
+    ).toHaveAttribute('href', 'https://openlingo.info/login')
     expect(
       within(modes).getByRole('link', { name: 'modes.selfHosted.cta' })
-    ).toHaveAttribute('href', 'https://github.com/artcc/freelingo#quick-start')
-    expect(container.querySelector('a[href^="/register"]')).toBeNull()
-  })
-
-  it('preserves pricing plan selection when closed signup CTAs become Sign in', async () => {
-    config.allow_registration = false
-    config.stripe_enabled = true
-    config.freemium_trial_enabled = true
-    const { container } = render(await Home())
-    expect(container.querySelector('a[href^="/register"]')).toBeNull()
-    const links = screen.getAllByRole('link', { name: /^signIn\b/ })
-    expect(links).toHaveLength(6)
-    const pricing = container.querySelector<HTMLElement>('#pricing')!
-    const pricingLinks = within(pricing).getAllByRole('link', {
-      name: /^signIn\b/,
-    })
-    expect(pricingLinks).toHaveLength(4)
-    const [freePlan, monthlyPlan, yearlyPlan, pricingCta] = pricingLinks
-    expect(freePlan).toHaveAccessibleName('signIn')
-    expect(monthlyPlan).toHaveAccessibleName('signIn planMonthlyName')
-    expect(yearlyPlan).toHaveAccessibleName('signIn planYearlyName')
-    expect(pricingCta).toHaveAccessibleName('signIn planYearlyName')
-    expect(freePlan).toHaveAttribute('href', '/login')
-    expect(monthlyPlan).toHaveAttribute('href', '/login?plan=monthly')
-    expect(yearlyPlan).toHaveAttribute('href', '/login?plan=yearly')
-    expect(pricingCta).toHaveAttribute('href', '/login?plan=yearly')
-    const genericLinks = links.filter((link) => !pricing.contains(link))
-    expect(genericLinks).toHaveLength(2)
-    genericLinks.forEach((link) =>
-      expect(link).toHaveAttribute('href', '/login')
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/leshawn-rice/openlingo#quick-start'
     )
-    expect(screen.queryByText('startFree')).not.toBeInTheDocument()
-    expect(screen.queryByText('freeNote')).not.toBeInTheDocument()
-    expect(screen.queryByText('ctaRegister')).not.toBeInTheDocument()
-    expect(screen.queryByText('trialBadge')).toBeNull()
-    expect(screen.queryByText('planFreeTrialDesc')).toBeNull()
-    expect(screen.queryByText('pricingDescTrialUsed')).toBeNull()
+    expect(container.querySelector('a[href^="/register"]')).toBeNull()
   })
 
   it.each(['missing flag', 'HTTP error', 'network error'])(
@@ -519,17 +357,6 @@ describe('Landing Home', () => {
       expect(screen.getByRole('link', { name: /howItWorks/ })).toHaveAttribute(
         'href',
         '#features'
-      )
-    }
-  )
-
-  it.each([true, false])(
-    'shows free-access limits beside both CTAs only with Stripe enabled=%s',
-    async (stripeEnabled) => {
-      config.stripe_enabled = stripeEnabled
-      render(await Home())
-      expect(screen.queryAllByText('freeNote')).toHaveLength(
-        stripeEnabled ? 2 : 0
       )
     }
   )

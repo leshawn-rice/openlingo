@@ -17,7 +17,7 @@ The service is a transport adapter. `learning_analytics.py` owns the closed lear
 local operation deduplication, and first-exchange eligibility. Domain callers invoke it after successful
 work. Assessment, Listening, and Reading have dedicated authenticated start signals, not an
 arbitrary-event ingestion endpoint. `core/analytics.py` schedules a closed set of successful HTTP
-operations; browser-only interactions use the typed first-party UI bridge. Quota, pricing, and payment
+operations; browser-only interactions use the typed first-party UI bridge. Quota
 events are not instrumented.
 
 The existing browser pageview tracker uses Next.js proxy routes independently of this backend service.
@@ -27,7 +27,7 @@ The existing browser pageview tracker uses Next.js proxy routes independently of
 Analytics must remain anonymous. These rules apply to both backend events and browser collection:
 
 - Analytics must not be linked to application accounts or identifiable users.
-- Do not send user IDs, email addresses, names, Stripe identifiers, or pseudonymous identifiers,
+- Do not send user IDs, email addresses, names, or pseudonymous identifiers,
   including hashes of those values.
 - Do not use `umami.identify()` or create application-specific identifiers for individual tracking.
 - Technical metadata such as browser, operating system, and User-Agent is permitted, but must not be
@@ -302,7 +302,7 @@ transport itself does not schedule tasks or provide a delivery guarantee.
   custom properties, supplied IPs and distinct IDs are removed. Identity calls and browser custom
   events are ignored. The configured website must match; hostname comes from the incoming server URL.
   Validated browser language and screen dimensions may remain. No auth, cookies or client-IP headers
-  are forwarded. Unknown paths and billing pages are ignored.
+  are forwarded. Unknown paths are ignored.
 - Fetches have a three-second deadline; collection redirects are refused. Invalid/missing configuration
   returns 404, malformed collection JSON returns 400, oversized input returns 413, and fetch failures
   return 502. The proxy does not grant access to arbitrary Umami API endpoints.

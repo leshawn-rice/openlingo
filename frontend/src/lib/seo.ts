@@ -1,6 +1,13 @@
 import type { Metadata } from 'next'
 
-export const SITE_URL = 'https://freelingo.app'
+// Public origin of this installation. Inlined at `next build`, so set NEXT_PUBLIC_SITE_URL when
+// building the image (the publish workflows read the SITE_URL repository variable).
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || 'https://openlingo.info'
+).replace(/\/+$/, '')
+
+// AGPL-3.0 §13: users of this hosted, modified version must be offered its source.
+export const SOURCE_URL = 'https://github.com/leshawn-rice/openlingo'
 
 // Only canonical, public content belongs here. Account and app pages inherit noindex.
 export const INDEXABLE_PATHS = ['/', '/privacy', '/terms'] as const
@@ -46,7 +53,7 @@ export function createPublicMetadata({
     url: new URL('/og-image-v2.png', SITE_URL).href,
     width: 1200,
     height: 630,
-    alt: 'FreeLingo',
+    alt: 'OpenLingo',
   }
 
   return {
@@ -56,7 +63,7 @@ export function createPublicMetadata({
     robots: { index: true, follow: true },
     openGraph: {
       type: 'website',
-      siteName: 'FreeLingo',
+      siteName: 'OpenLingo',
       locale: OPEN_GRAPH_LOCALES[locale],
       url,
       title,

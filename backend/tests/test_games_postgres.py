@@ -11,56 +11,18 @@ from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 
-from app.core.config import settings
-from app.models.game import GameAdmission, GameRequest, GameSession
+from app.models.game import GameRequest, GameSession
 from app.models.progress_reward import ProgressReward
-from app.models.study_plan import StudyPlan
-from app.models.user import User
-from app.schemas.games import GameAnswer, GameCreate, SentenceOrderAnswer, VocabularyPairAnswer
-from app.services.games import answer_game, create_game, now_utc
+from app.schemas.games import GameAnswer, SentenceOrderAnswer, VocabularyPairAnswer
+from app.services.games import answer_game, now_utc
 from app.services.progress_rewards import award_progress_reward
 from tests import test_progress_rewards_postgres as postgres_helpers
-from tests.conftest import make_study_plan
 from tests.test_games import ready_game
 from tests.test_sentence_order import ready_order_game
 from tests.test_sentence_order_migration import config
 from tests.test_vocabulary_pairs import match, ready_pairs
 
 postgres_sessions = postgres_helpers.postgres_sessions
-
-
-async def test_concurrent_game_admissions_share_one_global_slot(postgres_sessions, monkeypatch):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 1)
-    user, first = await postgres_helpers.seed(postgres_sessions)
-    async with postgres_sessions() as db:
-        second = await make_study_plan(
-            db, user_id=user.id, target_language="fr-FR", cefr_level="A1"
-        )
-        await db.commit()
-        second_id = second.id
-    barrier = asyncio.Barrier(2)
-
-    async def start(plan_id):
-        async with postgres_sessions() as db:
-            owner = await db.get(User, user.id)
-            plan = await db.get(StudyPlan, plan_id)
-            await barrier.wait()
-            try:
-                await create_game(
-                    db,
-                    owner,
-                    plan,
-                    GameCreate(request_id=uuid4(), study_plan_id=plan_id, mode="free"),
-                )
-                return 202
-            except HTTPException as exc:
-                return exc.status_code
-
-    results = await asyncio.wait_for(asyncio.gather(start(first.id), start(second_id)), 15)
-    assert sorted(results) == [202, 402]
-    async with postgres_sessions() as db:
-        assert await db.scalar(select(func.count()).select_from(GameAdmission)) == 1
 
 
 async def test_concurrent_last_answer_credits_once(postgres_sessions):
@@ -82,36 +44,6 @@ async def test_concurrent_last_answer_credits_once(postgres_sessions):
     assert sorted(results) == [(15, False), (15, True)]
     async with postgres_sessions() as db:
         assert await db.scalar(select(func.count()).select_from(ProgressReward)) == 1
-
-
-@pytest.mark.parametrize("second_type", ["sentence-order", "vocabulary-pairs"])
-async def test_different_game_types_contend_for_the_same_quota(
-    postgres_sessions, monkeypatch, second_type
-):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 1)
-    user, plan = await postgres_helpers.seed(postgres_sessions)
-    barrier = asyncio.Barrier(2)
-
-    async def start(kind):
-        async with postgres_sessions() as db:
-            owner = await db.get(User, user.id)
-            owned_plan = await db.get(StudyPlan, plan.id)
-            await barrier.wait()
-            try:
-                await create_game(
-                    db,
-                    owner,
-                    owned_plan,
-                    GameCreate(request_id=uuid4(), study_plan_id=plan.id, mode="free"),
-                    kind,
-                )
-                return 202
-            except HTTPException as exc:
-                return exc.status_code
-
-    results = await asyncio.wait_for(asyncio.gather(start("detective"), start(second_type)), 15)
-    assert sorted(results) == [202, 402]
 
 
 async def test_concurrent_completion_of_both_games_preserves_shared_xp_cap(postgres_sessions):

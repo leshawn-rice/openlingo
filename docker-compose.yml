@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: freelingo-postgres
+    container_name: openlingo-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
@@ -17,7 +17,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: freelingo-redis
+    container_name: openlingo-redis
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD}
     volumes:
@@ -29,9 +29,9 @@ services:
       retries: 5
 
   backend:
-    image: ghcr.io/artcc/freelingo-backend:latest
+    image: ghcr.io/leshawn-rice/openlingo-backend:latest
     pull_policy: always
-    container_name: freelingo-backend
+    container_name: openlingo-backend
     restart: unless-stopped
     command: >
       sh -c "cd /tmp && PYTHONPATH=/app alembic -c /app/alembic.ini upgrade head && cd /app && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-4}"
@@ -77,9 +77,8 @@ services:
       STT_BASE_URL: ${STT_BASE_URL:-http://whisper:9000}
       OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-transcribe}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000"]}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
-      FIRST_USER_IS_ADMIN: ${FIRST_USER_IS_ADMIN:-true}
       BLOCKED_EMAIL_DOMAINS: ${BLOCKED_EMAIL_DOMAINS:-[]}
       AVAILABLE_TARGET_LANGUAGES: ${AVAILABLE_TARGET_LANGUAGES:-["en-US","en-GB"]}
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
@@ -88,7 +87,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-noreply@freelingo.app}
+      SMTP_FROM: ${SMTP_FROM:-noreply@openlingo.info}
       SMTP_TLS: ${SMTP_TLS:-true}
       SMTP_SSL: ${SMTP_SSL:-false}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
@@ -102,35 +101,6 @@ services:
       DEFAULT_CONVERSATION_DAILY_MINUTES: ${DEFAULT_CONVERSATION_DAILY_MINUTES:-30}
       DEFAULT_CONVERSATION_WEEKLY_MINUTES: ${DEFAULT_CONVERSATION_WEEKLY_MINUTES:-60}
       DEFAULT_MONTHLY_TOKENS_LIMIT: ${DEFAULT_MONTHLY_TOKENS_LIMIT:-1000000}
-      ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS: ${ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS:-300}
-      FREEMIUM_CHAT_DAILY_MESSAGES: ${FREEMIUM_CHAT_DAILY_MESSAGES:-5}
-      FREEMIUM_LESSONS_DAILY: ${FREEMIUM_LESSONS_DAILY:-1}
-      FREEMIUM_LISTENING_WEEKLY: ${FREEMIUM_LISTENING_WEEKLY:-1}
-      FREEMIUM_READING_WEEKLY: ${FREEMIUM_READING_WEEKLY:-1}
-      FREEMIUM_GAMES_DAILY: ${FREEMIUM_GAMES_DAILY:-1}
-      FREEMIUM_GRAMMAR_PRACTICE_DAILY: ${FREEMIUM_GRAMMAR_PRACTICE_DAILY:-1}
-      FREEMIUM_SITUATIONS_WEEKLY: ${FREEMIUM_SITUATIONS_WEEKLY:-1}
-      FREEMIUM_VOICE_WEEKLY_MINUTES: ${FREEMIUM_VOICE_WEEKLY_MINUTES:-3}
-      FREEMIUM_TRIAL_ENABLED: ${FREEMIUM_TRIAL_ENABLED:-true}
-      FREEMIUM_TRIAL_DAYS: ${FREEMIUM_TRIAL_DAYS:-3}
-      STRIPE_ENABLED: ${STRIPE_ENABLED:-false}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      STRIPE_PRICE_MONTHLY: ${STRIPE_PRICE_MONTHLY:-}
-      STRIPE_PRICE_YEARLY: ${STRIPE_PRICE_YEARLY:-}
-      STRIPE_TRIAL_DAYS: ${STRIPE_TRIAL_DAYS:-7}
-      STRIPE_BASE_URL: ${STRIPE_BASE_URL:-http://localhost:3000}
-      REVENUECAT_ENABLED: ${REVENUECAT_ENABLED:-false}
-      REVENUECAT_API_KEY: ${REVENUECAT_API_KEY:-}
-      REVENUECAT_WEBHOOK_AUTHORIZATION: ${REVENUECAT_WEBHOOK_AUTHORIZATION:-}
-      REVENUECAT_ENTITLEMENT_ID: ${REVENUECAT_ENTITLEMENT_ID:-premium}
-      REVENUECAT_ENVIRONMENT: ${REVENUECAT_ENVIRONMENT:-PRODUCTION}
-      REVENUECAT_SANDBOX_USER_IDS: ${REVENUECAT_SANDBOX_USER_IDS:-[]}
-      REVENUECAT_STRIPE_PUBLIC_API_KEY: ${REVENUECAT_STRIPE_PUBLIC_API_KEY:-}
-      PRICE_MONTHLY: ${PRICE_MONTHLY:-9.95}
-      PRICE_YEARLY: ${PRICE_YEARLY:-99.50}
-      TOTAL_PRICE_MONTHLY: ${TOTAL_PRICE_MONTHLY:-9.95}
-      TOTAL_PRICE_YEARLY: ${TOTAL_PRICE_YEARLY:-99.50}
     depends_on:
       postgres:
         condition: service_healthy
@@ -138,9 +108,9 @@ services:
         condition: service_healthy
 
   frontend:
-    image: ghcr.io/artcc/freelingo-frontend:latest
+    image: ghcr.io/leshawn-rice/openlingo-frontend:latest
     pull_policy: always
-    container_name: freelingo-frontend
+    container_name: openlingo-frontend
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000
@@ -154,13 +124,13 @@ services:
   # TTS (Kokoro-FastAPI) ──────────────────────────────────────────
   # Only required when TTS_PROVIDER=local (default).
   # Set TTS_PROVIDER=openai or gemini to use cloud TTS — no local service needed.
-  # Upstream image (0.4.0+), cu128 variant for Blackwell/RTX 50-series.
-  # For Maxwell/Pascal/Turing/Ampere/Hopper GPUs: use :latest (cu126).
-  # CPU-only host: use :cpu-latest and remove the 'deploy' block.
+  # Pinned release, cu128 variant for Blackwell/RTX 50-series.
+  # For Maxwell/Pascal/Turing/Ampere/Hopper GPUs: use :v0.10.0-cu126.
+  # CPU-only host: use ghcr.io/remsky/kokoro-fastapi-cpu at the same release and remove the 'deploy' block.
   # See: https://github.com/remsky/Kokoro-FastAPI
   kokoro:
-    image: ghcr.io/remsky/kokoro-fastapi-gpu:latest-cu128
-    container_name: freelingo-kokoro
+    image: ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128
+    container_name: openlingo-kokoro
     restart: unless-stopped
     environment:
       - PYTHONUNBUFFERED=1
@@ -176,11 +146,11 @@ services:
   # Only required when STT_PROVIDER=local (default).
   # Set STT_PROVIDER=openai to use OpenAI Whisper API instead — no local service needed.
   # GPU host (NVIDIA): uses the image below as-is.
-  # CPU-only host:     replace image tag with onerahmet/openai-whisper-asr-webservice:latest
+  # CPU-only host:     replace image tag with onerahmet/openai-whisper-asr-webservice:v2.0.1
   #                    set ASR_MODEL=base or small, and remove the entire 'deploy' block.
   whisper:
-    image: onerahmet/openai-whisper-asr-webservice:latest-gpu
-    container_name: freelingo-whisper
+    image: onerahmet/openai-whisper-asr-webservice:v2.0.1-gpu
+    container_name: openlingo-whisper
     restart: unless-stopped
     environment:
       - ASR_MODEL=${STT_MODEL:-large-v3-turbo}

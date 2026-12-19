@@ -11,9 +11,7 @@ import { PageLoading } from '@/components/ui/page-loading'
 import { gameRequest, GameRequestError } from '@/lib/detective'
 import type { VocabularyPairsSession } from '@/lib/vocabulary-pairs'
 import { useLanguageStore } from '@/store/language'
-import { useFreemiumStore } from '@/store/freemium'
 import { useAuthStore } from '@/store/auth'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
 
 const optionClass =
   'border-fl-border hover:border-fl-border-2 text-fl-fg border px-4 py-2 text-sm disabled:opacity-40'
@@ -40,7 +38,6 @@ function VocabularyPairsSessionContent() {
   const [abandon, setAbandon] = useState(false)
   const mutation = useRef<AbortController | null>(null)
   const busyRef = useRef(false)
-  const [completedNow, setCompletedNow] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -51,7 +48,6 @@ function VocabularyPairsSessionContent() {
     let failures = 0
     let end = Infinity
     setSession(null)
-    setCompletedNow(false)
     setError(false)
     setBusy(false)
     setAbandon(false)
@@ -79,7 +75,7 @@ function VocabularyPairsSessionContent() {
             return
           }
           timer = setTimeout(() => void load(), 5000)
-        } else void useFreemiumStore.getState().fetchStatus(true)
+        }
       } catch (e) {
         if (!current()) return
         failures += 1
@@ -142,11 +138,6 @@ function VocabularyPairsSessionContent() {
       )
       if (!current()) return
       setSession(data)
-      setCompletedNow(
-        action === 'answer' &&
-          session.status === 'ready' &&
-          data.status === 'completed'
-      )
       setTerm(null)
       setMeaning(null)
       setAbandon(false)
@@ -378,9 +369,6 @@ function VocabularyPairsSessionContent() {
             )}
           </section>
         )}
-      {completedNow && session?.status === 'completed' && (
-        <PremiumResultOffer feature="games" />
-      )}
       <ConfirmDialog
         open={abandon}
         danger

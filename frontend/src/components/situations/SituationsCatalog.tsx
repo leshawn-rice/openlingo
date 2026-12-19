@@ -4,13 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { MessageSquare, Search } from 'lucide-react'
-import { useAuthStore, isSubscribed } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
-import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
 import NoPlanBanner from '@/components/plan/NoPlanBanner'
 import { PageLoading } from '@/components/ui/page-loading'
 import {
@@ -108,21 +103,6 @@ function Catalog({
   const [retry, setRetry] = useState(0)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<SituationCategory | ''>('')
-  const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const status = useFreemiumStore((s) => s.status)
-  const { freemiumTrialActive } = useTrialStatus()
-  const limited =
-    stripeEnabled && !isSubscribed(user, stripeEnabled) && !freemiumTrialActive
-  const blockedFeature =
-    limited &&
-    status?.situations_remaining !== undefined &&
-    status.situations_remaining <= 0
-      ? 'situations'
-      : limited && status && status.voice_remaining_seconds <= 0
-        ? 'voice'
-        : null
-
   useEffect(() => {
     const controller = new AbortController()
     const current = () =>
@@ -149,9 +129,8 @@ function Catalog({
               : 'loadError'
           )
       })
-    if (stripeEnabled) void useFreemiumStore.getState().fetchStatus()
     return () => controller.abort()
-  }, [scope, planId, language, level, retry, stripeEnabled])
+  }, [scope, planId, language, level, retry])
 
   if (!catalog && !error) return <PageLoading />
   const collator = new Intl.Collator(locale)
@@ -197,8 +176,6 @@ function Catalog({
         </div>
       ) : (
         <>
-          <FreemiumQuotaBanner feature="situations" />
-          {blockedFeature && <PaywallBanner feature={blockedFeature} compact />}
           <div className="flex flex-col gap-3 sm:flex-row">
             <label className="border-fl-border bg-fl-surface flex flex-1 items-center gap-2 border px-3">
               <Search
@@ -268,7 +245,6 @@ function Catalog({
                       </p>
                       <button
                         className="fl-btn-primary"
-                        disabled={!!blockedFeature}
                         aria-label={`${t('start')}: ${t(`items.${item.id}.title`)}`}
                         onClick={() => {
                           const state = useLanguageStore.getState()

@@ -3,7 +3,7 @@ name: run-tests
 description: Use when the user asks to run tests, ejecutar tests, lanzar tests, pytest, vitest, check types, typecheck, lint, or verify the codebase. Runs backend pytest, frontend vitest, frontend tsc/eslint/prettier, and backend ruff/black.
 ---
 
-# Run Tests — FreeLingo
+# Run Tests — OpenLingo
 
 ## Backend tests (pytest)
 
@@ -46,7 +46,7 @@ Options:
 ./scripts/local.sh frontend npm run test:run
 ```
 
-Tests cover stores, components, hooks, app pages, lib, i18n, middleware, review UI, review prompt triggers, billing UI, freemium state, memory management, SSE parsing, chat stream resets, toasts, and API interceptor. Frontend coverage is not configured/reported:
+Tests cover stores, components, hooks, app pages, lib, i18n, middleware, review UI, review prompt triggers, memory management, SSE parsing, chat stream resets, toasts, and API interceptor. Frontend coverage is not configured/reported:
 
 - `lib/api.ts` — auth interceptor, 401 refresh, retry
 - `store/auth.ts` — isSubscribed(), logout

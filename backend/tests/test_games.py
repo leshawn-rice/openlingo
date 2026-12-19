@@ -4,11 +4,9 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from app.core.config import settings
 from app.models.game import GameAdmission, GameRequest, GameSession
 from app.models.lesson import Lesson
 from app.models.progress import Progress
@@ -224,30 +222,6 @@ async def test_game_xp_limit_is_independent_between_plans(db_session, test_user_
     )
 
 
-@pytest.mark.parametrize("access", ["self_hosted", "active", "trialing", "trial", "free"])
-async def test_game_admission_access_and_zero_limit(
-    db_session, test_user_with_plan, monkeypatch, access
-):
-    user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", access != "self_hosted")
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 0)
-    monkeypatch.setattr(settings, "FREEMIUM_TRIAL_ENABLED", True)
-    user.subscription_status = access if access in {"active", "trialing"} else "none"
-    if access == "trial":
-        user.freemium_trial_ends_at = games.now_utc() + timedelta(days=1)
-    await db_session.commit()
-    plan = await db_session.scalar(select(StudyPlan))
-    body = GameCreate(request_id=uuid4(), study_plan_id=plan.id, mode="free")
-    if access == "free":
-        with pytest.raises(HTTPException) as error:
-            await games.create_game(db_session, user, plan, body)
-        assert error.value.status_code == 402
-    else:
-        _, created = await games.create_game(db_session, user, plan, body)
-        assert created
-        assert await db_session.scalar(select(func.count()).select_from(GameAdmission)) == 0
-
-
 async def test_completion_keeps_captured_utc_date_while_waiting(
     db_session, test_user_with_plan, monkeypatch
 ):
@@ -288,38 +262,6 @@ async def test_abandon_has_no_xp_and_rejects_answers(client, db_session, test_us
     assert (await db_session.scalar(select(Progress))).xp_earned == 0
 
 
-async def test_quota_reservation_global_idempotent_and_survives_plan_deletion(
-    db_session, test_user_with_plan, monkeypatch
-):
-    user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 1)
-    plan = await db_session.scalar(select(StudyPlan))
-    body = GameCreate(request_id=uuid4(), study_plan_id=plan.id, mode="free")
-    session, created = await games.create_game(db_session, user, plan, body)
-    assert created
-    same, created = await games.create_game(db_session, user, plan, body)
-    assert not created and same.id == session.id
-    other = await make_study_plan(
-        db_session, user_id=user.id, cefr_level="A1", target_language="fr-FR"
-    )
-    await db_session.commit()
-    with pytest.raises(HTTPException) as error:
-        await games.create_game(
-            db_session,
-            user,
-            other,
-            GameCreate(request_id=uuid4(), study_plan_id=other.id, mode="free"),
-        )
-    assert error.value.status_code == 402
-    await db_session.rollback()
-    admission = await db_session.scalar(select(GameAdmission))
-    admission.status = "consumed"
-    await db_session.delete(await db_session.get(StudyPlan, body.study_plan_id))
-    await db_session.commit()
-    assert (await games.game_quota(db_session, admission.user_id))["remaining"] == 0
-
-
 @pytest.mark.parametrize("terminal_status", ["completed", "abandoned"])
 @pytest.mark.parametrize("has_active_plan", [True, False])
 async def test_reused_game_request_recovers_and_retries_without_new_admission(
@@ -334,7 +276,6 @@ async def test_reused_game_request_recovers_and_retries_without_new_admission(
 ):
     user, headers = test_user_with_plan
     _, foreign_headers = admin_user
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     plan = await db_session.scalar(select(StudyPlan))
     original = {"request_id": str(uuid4()), "study_plan_id": plan.id, "mode": "free"}
     response = await client.post("/api/games/detective", headers=headers, json=original)
@@ -437,32 +378,11 @@ async def test_deleted_reused_session_does_not_make_request_reusable(
     assert no_background.await_count == 0
 
 
-async def test_expired_generation_releases_quota_and_fails_session(
-    db_session, test_user_with_plan, monkeypatch
-):
-    user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    plan = await db_session.scalar(select(StudyPlan))
-    session, _ = await games.create_game(
-        db_session, user, plan, GameCreate(request_id=uuid4(), study_plan_id=plan.id, mode="free")
-    )
-    future = session.deadline + timedelta(seconds=1)
-    await games.expire_generations(db_session, user.id, future)
-    await db_session.commit()
-    await db_session.refresh(session)
-    assert session.status == "failed" and session.error == "timeout"
-    assert (await db_session.get(GameAdmission, session.id)).status == "released"
-    assert (await games.game_quota(db_session, user.id, future))[
-        "remaining"
-    ] == settings.FREEMIUM_GAMES_DAILY
-
-
 @pytest.mark.parametrize("allowed", [True, False])
 async def test_background_review_charges_only_valid_persisted_content(
     db_session, test_user_with_plan, monkeypatch, allowed
 ):
     user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     plan = await db_session.scalar(select(StudyPlan))
     session, _ = await games.create_game(
         db_session, user, plan, GameCreate(request_id=uuid4(), study_plan_id=plan.id, mode="free")

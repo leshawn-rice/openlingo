@@ -20,10 +20,13 @@ describe('annotateAnswer', () => {
   })
 
   it('annotates multiple corrections in answer order', () => {
-    const segments = annotateAnswer('Ich habe viele abenteuer gehabt. Ich bin mit auto gefahren.', [
-      correction('mit auto', 'mit dem Auto'),
-      correction('abenteuer', 'Abenteuer'),
-    ])
+    const segments = annotateAnswer(
+      'Ich habe viele abenteuer gehabt. Ich bin mit auto gefahren.',
+      [
+        correction('mit auto', 'mit dem Auto'),
+        correction('abenteuer', 'Abenteuer'),
+      ]
+    )
     expect(segments.filter((s) => s.type === 'fix')).toEqual([
       { type: 'fix', original: 'abenteuer', corrected: 'Abenteuer' },
       { type: 'fix', original: 'mit auto', corrected: 'mit dem Auto' },
@@ -42,7 +45,9 @@ describe('annotateAnswer', () => {
   })
 
   it('matches after trimming whitespace from the original', () => {
-    const segments = annotateAnswer('Das ist gut.', [correction(' gut ', 'sehr gut')])
+    const segments = annotateAnswer('Das ist gut.', [
+      correction(' gut ', 'sehr gut'),
+    ])
     expect(segments.some((s) => s.type === 'fix')).toBe(true)
   })
 
@@ -108,7 +113,9 @@ describe('annotateAnswer', () => {
   })
 
   it('prefers a case-insensitive whole word over an exact subword', () => {
-    expect(annotateAnswer('Ich bin In Berlin', [correction('in', 'aus')])).toEqual([
+    expect(
+      annotateAnswer('Ich bin In Berlin', [correction('in', 'aus')])
+    ).toEqual([
       { type: 'plain', text: 'Ich bin ' },
       { type: 'fix', original: 'In', corrected: 'aus' },
       { type: 'plain', text: ' Berlin' },

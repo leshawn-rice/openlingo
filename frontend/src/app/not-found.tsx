@@ -11,7 +11,7 @@ export default async function NotFound() {
         <div className="border-fl-border flex items-center gap-3 border-b px-8 py-6">
           <span className="text-fl-muted-2 font-mono text-sm">●</span>
           <span className="text-fl-muted-2 font-code text-xs tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </span>
         </div>
 
@@ -43,7 +43,7 @@ export default async function NotFound() {
         {/* Footer */}
         <div className="border-fl-border border-t px-8 py-4">
           <p className="text-fl-hint text-fl-muted-2 text-center font-mono">
-            &copy; FreeLingo
+            &copy; OpenLingo
           </p>
         </div>
       </div>

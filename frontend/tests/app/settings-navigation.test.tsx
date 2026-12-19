@@ -50,11 +50,11 @@ afterEach(() => {
 })
 
 it.each([
-  { locale: 'es', messages: es, stripeEnabled: false },
-  { locale: 'en', messages: en, stripeEnabled: true },
-])('sorts settings in $locale', ({ locale, messages, stripeEnabled }) => {
+  { locale: 'es', messages: es },
+  { locale: 'en', messages: en },
+])('sorts settings in $locale', ({ locale, messages }) => {
   navigation.pathname = '/settings/preferences'
-  useConfigStore.setState({ stripeEnabled, loaded: true })
+  useConfigStore.setState({ loaded: true })
   render(
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
       <SettingsLayout>
@@ -68,7 +68,6 @@ it.each([
     settings.accountPrivacy,
     settings.preferences,
     settings.studies,
-    ...(stripeEnabled ? [messages.premiumOffer.planSection] : []),
   ].sort(new Intl.Collator(locale).compare)
   const nav = screen.getByRole('navigation', { name: settings.title })
   const links = within(nav).getAllByRole('link')
@@ -79,7 +78,6 @@ it.each([
   )
   expect(links.map((link) => link.getAttribute('href')).sort()).toEqual([
     '/settings/account',
-    ...(stripeEnabled ? ['/settings/plan'] : []),
     '/settings/preferences',
     '/settings/studies',
   ])
@@ -241,7 +239,7 @@ it('ignores a memory list from a previous account when its response arrives late
 
 it.each([
   ['/settings', '/settings/account'],
-  ['/settings?plan=yearly#plan', '/settings/plan?plan=yearly'],
+  ['/settings?plan=yearly#plan', '/settings/studies?plan=yearly#usage'],
   ['/settings#legal', '/settings/account#privacy'],
   ['/settings#preferences', '/settings/preferences#theme'],
   ['/settings#voice', '/settings/studies#conversation'],

@@ -35,9 +35,6 @@ describe.each(SUPPORTED_LOCALES)('situation messages in %s', (locale) => {
         ]),
       ]),
       'nav.situations',
-      'freemium.situationsLabel',
-      'billing.paywallSituationsTitle',
-      'billing.paywallSituationsDesc',
     ]
     for (const key of requiredKeys) {
       const text = t(key)

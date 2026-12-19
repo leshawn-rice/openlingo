@@ -1,6 +1,6 @@
 ---
 description: "Current-state specification for voice conversation: startup, WebSocket protocol, VAD capture, STT-LLM-TTS turns, playback, persistence, memory, quotas, timeouts, and recovery."
-applyTo: "backend/app/routers/conversation.py, backend/app/services/conversation_pipeline.py, backend/app/services/{assessment_voice_trial,quota_service,memory_service}.py, backend/app/models/{conversation,chat_history,llm_usage}.py, frontend/src/app/(app)/conversation/**, frontend/src/components/conversation/**, frontend/src/lib/{audio,conversation-vad,conversation-ws}.ts, frontend/public/vad/**, frontend/scripts/{patch-vad,copy-vad-models}.js, frontend/package.json"
+applyTo: "backend/app/routers/conversation.py, backend/app/services/conversation_pipeline.py, backend/app/services/{quota_service,memory_service}.py, backend/app/models/{conversation,chat_history,llm_usage}.py, frontend/src/app/(app)/conversation/**, frontend/src/components/conversation/**, frontend/src/lib/{audio,conversation-vad,conversation-ws}.ts, frontend/public/vad/**, frontend/scripts/{patch-vad,copy-vad-models}.js, frontend/package.json"
 ---
 
 # Voice Conversation
@@ -29,13 +29,12 @@ The frontend startup order is:
    handshake used up the token's remaining lifetime, close the unauthenticated socket and
    renew before opening one replacement. Do not repeat the warmup or retry an arbitrary `1008`.
 
-Warmup requires authentication, voice access, and absence of maintenance for non-admin users. TTS
+Warmup requires authentication and absence of maintenance for non-admin users. TTS
 and STT probes run in parallel with a shared 60-second budget. Individual failures and exhaustion of
 that budget are logged; unfinished probes are cancelled at the deadline. The endpoint returns
 `status: "ready"` after these best-effort probes, not a strict provider-health guarantee.
 
-The Next.js warmup proxy has a 70-second deadline, forwards authentication and the optional trial
-token, and propagates client cancellation. It preserves backend HTTP errors and returns 504 if its
+The Next.js warmup proxy has a 70-second deadline, forwards authentication and propagates client cancellation. It preserves backend HTTP errors and returns 504 if its
 own deadline expires, avoiding the generic rewrite's 30-second limit.
 
 The frontend remains in `warming` while awaiting the response and offers a stop control. Stopping
@@ -48,14 +47,13 @@ can be restarted manually. Manual start and restart controls invoke the session 
 DOM event argument, preserving supplied chat context in the next authentication payload.
 
 After accepting the WebSocket handshake, the backend waits up to ten seconds for the first JSON
-frame. The payload can contain token, initial context, TTS voice, target language, post-assessment
-demo token, conversation ID, and one optional practice source (`lesson_id`,
-`grammar_practice_session_id`, or paired `situation_id` and `situation_study_plan_id`). Situations
-excludes the post-assessment demo token. A missing or invalid token produces `auth_failed` and close code
+frame. The payload can contain token, initial context, TTS voice, target language,
+conversation ID, and one optional practice source (`lesson_id`,
+`grammar_practice_session_id`, or paired `situation_id` and `situation_study_plan_id`). A missing or invalid token produces `auth_failed` and close code
 1008. The backend does not currently require the payload's `type` field to equal `auth`.
 
-The session fixes user, plan, target language, CEFR level, native language, voice, limits, and access
-mode at connection time. They are not refreshed globally during the session, except memories and
+The session fixes user, plan, target language, CEFR level, native language, voice, and limits at
+connection time. They are not refreshed globally during the session, except memories and
 native language before each normal user turn.
 
 The frontend resolves independent voice preferences for the selected provider: `tts_voice` for
@@ -159,9 +157,9 @@ and stores/deduplicates in its original plan, without active-plan fallback.
 
 Situations enters the same voice startup and session flow from its authenticated catalog. The paired
 `situation_id` and `situation_study_plan_id` identify a canonical server-owned scenario and an owned
-active plan. Source validation precedes quota consumption; the persisted plan supplies language,
+active plan. Source validation precedes session start; the persisted plan supplies language,
 level, and provenance instead of client language or free-form context. Each start creates a separate
-conversation and cannot combine with lesson, Grammar Practice, or post-assessment demo sources.
+conversation and cannot combine with lesson or Grammar Practice sources.
 
 The role-play reference uses the existing `lesson_practice_context` input throughout greeting,
 normal turns, memory refreshes, and fallbacks. The prompt builder recognizes its server-generated
@@ -172,7 +170,7 @@ speech and does not close the socket. Microphone, STT/TTS, controls, persistence
 retain the contracts below.
 
 Starting practice additionally checks and records the Situations feature allowance under
-`subscriptions-freemium.instructions.md`; admission is not a guarantee of successful greeting or
+`quotas-maintenance.instructions.md`; admission is not a guarantee of successful greeting or
 speech output. It does not replace ordinary voice access or accounting.
 
 Selected-word saves carry the situation/plan pair and retain the original owned plan even after it
@@ -208,9 +206,8 @@ items and the pipeline starts with the last 10 accepted messages.
 - `session_end`: maximum-duration or inactivity termination.
 - `error`: code, optional message, and optional turn ID.
 
-Voice-access errors retain `code=subscription_required` and carry additive reason/feature metadata;
-quota balance fields are present only when the check returned them. Warmup preserves its legacy
-HTTP detail string. Exact envelopes and units belong to `api-endpoints.instructions.md`.
+Quota errors use the `quota_exceeded_*` codes. Exact envelopes and units belong to
+`api-endpoints.instructions.md`.
 
 Pipeline sends share one lock so turn work, timeout watchers, and close operations do not write
 concurrently. Startup admission is sent before the pipeline runs.
@@ -392,59 +389,33 @@ tool-free retry discards invalid partial output, retains saved-memory context, r
 instructions, and rejects an empty fallback. Explicit provider tool incompatibility is remembered
 only for the current WebSocket session.
 
-## Access, quotas, and post-assessment demo
+## Access and quotas
 
-Voice access is resolved in this order:
-
-1. Active/trialing subscription, including self-hosted Stripe-disabled access.
-2. Active no-card freemium trial.
-3. Remaining weekly freemium voice quota.
-4. Valid one-time post-assessment demo token.
-
-The post-assessment credential is available only with Stripe enabled, for an unsubscribed user whose
-durable demo right is unused. Redis stores it for 24 hours; `ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS`
-sets the demo duration. Its default and validation live in `backend/app/core/config.py`, with deployment
-fallbacks in `docker-compose.yml` and `docker-compose.dev.yml`. It can be regenerated while unused.
-
-Because ordinary freemium access precedes the demo, a supplied token is not consumed while a
-freemium trial or voice balance still grants access. The atomic account-wide claim, credential
-consumption, and rollback rules are owned by `subscriptions-freemium.instructions.md`
-(Post-assessment voice demo). Startup cannot create a conversation after a failed claim; its error
-frame and close code are defined in `api-endpoints.instructions.md`. The token payload's plan and
-language are not currently authoritative for session resolution.
+Every authenticated, active user can use voice conversation. There is no subscription, trial, or
+freemium allowance; access is limited by maintenance and the per-user quotas below.
 
 Before automatically starting ordinary voice from an assessment, the client checks the originating
 account, authentication session and language, and the plan ID returned by `/study-plan/today`.
-It uses the level from that plan and omits the demo credential. The optional `expected_plan_id`
+It uses the level from that plan. The optional `expected_plan_id`
 in the WebSocket authentication frame must match the plan resolved by the backend; a mismatch
-returns `no_active_plan` and closes with 1008 before quota consumption or persistence. If the offer
-opens the demo to check availability, the learner must start it from the conversation screen;
-opening that screen does not start a session or consume the demo.
+returns `no_active_plan` and closes with 1008 before quota consumption or persistence.
 
-The demo UI derives consumption from the refreshed profile's `assessment_voice_trial_used`, not
-merely from ending a session entered through the assessment route. An earlier subscription/trial/quota
-access path therefore leaves the unused demo available. Ordinary access can still permit restarting
-after the demo has been consumed.
-
-General user token, daily/weekly minute, and weekly session quotas still apply to all voice access
-modes. Zero means unlimited for these general quotas. The effective maximum duration is reduced by
-the selected access mode and the exact remaining daily and weekly seconds. Quotas are checked at connection rather
+General user token, daily/weekly minute, and weekly session quotas apply to every session. Zero means
+unlimited for these quotas. The effective maximum duration is reduced to the exact remaining daily and
+weekly seconds. Quotas are checked at connection rather
 than on every turn.
 
 Weekly session usage is recorded during authorization. Elapsed voice seconds are recorded once
-during pipeline cleanup; freemium voice seconds are added only when freemium quota was the effective
-access path. Recording failures do not surface to the user.
+during pipeline cleanup. Recording failures do not surface to the user.
 
-The browser refreshes general quotas and, when billing is enabled, freemium status after socket-backed
+The browser refreshes general quotas after socket-backed
 session cleanup, with bounded delayed reads at 1.5 and 5 seconds to allow backend elapsed-time
 recording to finish.
-The assessment offer and the conversation screen also invalidate the displayed general quota at
+The conversation screen also invalidates the displayed general quota at
 UTC midnight and recheck the day when tab visibility changes.
 Restart, unmount, or authentication-session replacement cancels delayed refresh work, and obsolete
-responses cannot publish another session's quota. An advisory trial expiry or zero-balance update
-does not unmount an active conversation; backend session limits remain authoritative.
-Result and invitation placement follows `architecture-frontend.instructions.md` (Shared access
-presentation).
+responses cannot publish another session's quota. A zero-balance update does not unmount an active
+conversation; backend session limits remain authoritative.
 
 Maintenance is checked when warmup and WebSocket access begin. Non-admin WebSockets close with 1013;
 administrators bypass maintenance. Redis failure during this check is fail-open, and enabling
@@ -494,13 +465,8 @@ the visible error after the next WAV is sent successfully.
 Other server errors, startup failures, transport failures, and unexpected socket closures finalize
 the session. There is no automatic reconnection.
 
-Warmup and WebSocket access failures show an inline paywall only when additive metadata confirms
-`freemium_exhausted` for `voice`. `freemium_unavailable`, malformed responses, or a legacy
-`subscription_required` without a reason show a localized error and refresh advisory status without
-inferring exhaustion. Cleanup still releases microphone, VAD, socket, and playback resources.
-Confirmed denials suppress idle starters and restart controls until the shared access-recovery hook
-retires them; recovery does not start recording automatically. The shared recovery contract is owned
-by `architecture-frontend.instructions.md`.
+Warmup and WebSocket startup failures show a localized error. Cleanup still releases microphone, VAD,
+socket, and playback resources.
 
 Frontend cleanup is idempotent: it invalidates attempt/socket identities, detaches callbacks, requests
 session close when possible, stops microphone tracks, serializes VAD pause, cancels audio, closes the
@@ -513,7 +479,7 @@ transcript replacement invalidate pending selections and saves.
 ## Related specifications
 
 - `speech-services.instructions.md` — TTS and STT adapters and HTTP gateways.
-- `subscriptions-freemium.instructions.md` — access and quota policy.
+- `quotas-maintenance.instructions.md` — access and quota policy.
 - `situations.instructions.md` — role-play catalog, context, and learning flow.
 - `multi-language.instructions.md` — active-language and plan provenance rules.
 - `memories.instructions.md` — global memory behavior and native tool contract.

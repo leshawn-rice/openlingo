@@ -1,14 +1,11 @@
-"""Extra reading tests: lock contention, long-poll, not-found, pagination, paywall."""
+"""Extra reading tests: lock contention, long-poll, not-found, pagination."""
 
 from __future__ import annotations
-
-from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password
 from app.main import app
@@ -57,7 +54,6 @@ async def _make_user(
     *,
     username: str = "rexuser",
     email: str = "rexuser@example.com",
-    subscription_status: str = "none",
 ) -> tuple[User, dict[str, str]]:
     from app.models.user_language import UserLanguage
 
@@ -70,7 +66,6 @@ async def _make_user(
         native_language="es",
         target_language="en-US",
         is_active=True,
-        subscription_status=subscription_status,
     )
     db.add(user)
     await db.flush()
@@ -210,27 +205,3 @@ async def test_history_pagination(reading_client) -> None:
     assert data["limit"] == 5
     assert data["total"] == 0
     assert data["items"] == []
-
-
-# ---------------------------------------------------------------------------
-# 5. Paywall — unauthenticated user is blocked
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_paywall_blocked(reading_client) -> None:
-    """With STRIPE_ENABLED=True an unsubscribed user still accesses /api/reading/next via freemium."""
-    ac, _, db = reading_client
-    user, headers = await _make_user(
-        db,
-        username="paywalled",
-        email="paywalled@example.com",
-        subscription_status="none",
-    )
-    await _make_plan(db, user.id)
-    await db.commit()
-
-    with patch.object(settings, "STRIPE_ENABLED", True):
-        r = await ac.get("/api/reading/next", headers=headers)
-
-    assert r.status_code == 200

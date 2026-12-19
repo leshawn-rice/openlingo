@@ -18,7 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from redis.asyncio import Redis
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_logger import get_logger
@@ -44,8 +44,7 @@ from app.schemas.auth import (
     UserResponse,
     UserUpdateRequest,
 )
-from app.services import email_service, revenuecat_service
-from app.services.account_deletion_service import require_canceled_billing
+from app.services import email_service
 
 logger = get_logger(__name__)
 
@@ -93,9 +92,6 @@ async def register(
     if email_check.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already taken")
 
-    user_count = await db.scalar(select(func.count(User.id)))
-    role = "admin" if (user_count == 0 and settings.FIRST_USER_IS_ADMIN) else "user"
-
     user = User(
         username=data.username,
         email=data.email,
@@ -107,23 +103,13 @@ async def register(
         hashed_password=hash_password(data.password),
         native_language=data.native_language,
         target_language=data.target_language,
-        role=role,
+        role="user",
         is_active=True,
         is_verified=not settings.EMAIL_ENABLED,
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
-
-    # Start freemium trial for new users when STRIPE_ENABLED and FREEMIUM_TRIAL_ENABLED
-    if settings.STRIPE_ENABLED and settings.FREEMIUM_TRIAL_ENABLED:
-        from datetime import timedelta
-
-        user.freemium_trial_ends_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(
-            days=settings.FREEMIUM_TRIAL_DAYS
-        )
-        user.freemium_trial_used = True
-        await db.commit()
 
     # UserLanguage is created during onboarding when the user picks a language.
 
@@ -293,31 +279,7 @@ async def logout(
 async def get_me(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
 ):
-    # Auto-activate freemium trial for eligible existing users who registered
-    # before the freemium launch. One-time, best-effort — if DB write fails,
-    # the user still gets in (the trial is re-evaluated on the next request).
-    try:
-        if (
-            settings.STRIPE_ENABLED
-            and settings.FREEMIUM_TRIAL_ENABLED
-            and current_user.freemium_trial_ends_at is None
-            and not current_user.freemium_trial_used
-            and current_user.subscription_status not in ("active", "trialing")
-        ):
-            from datetime import UTC, datetime, timedelta
-
-            current_user.freemium_trial_ends_at = datetime.now(UTC).replace(
-                tzinfo=None
-            ) + timedelta(days=settings.FREEMIUM_TRIAL_DAYS)
-            current_user.freemium_trial_used = True
-            await db.commit()
-    except Exception as exc:
-        await db.rollback()
-        await db.refresh(current_user)
-        logger.warning("[auth] Freemium trial activation failed (%s)", type(exc).__name__)
-
     return current_user
 
 
@@ -393,12 +355,6 @@ async def update_me(
 
     await db.commit()
     await db.refresh(current_user)
-    if (
-        revenuecat_service.revenuecat_enabled()
-        and {"display_name", "email", "native_language"} & data.model_fields_set
-    ):
-        await revenuecat_service.sync_customer_attributes(db, current_user.id)
-        await db.commit()
     request.state.preferences_saved = bool(data.model_fields_set)
     return current_user
 
@@ -545,7 +501,6 @@ async def delete_me(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin accounts cannot be self-deleted",
         )
-    current_user = await require_canceled_billing(db, current_user.id)
     token = request.cookies.get("refresh_token")
     if token:
         await redis.delete(f"refresh:{token}")

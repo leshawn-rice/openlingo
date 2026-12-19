@@ -52,28 +52,6 @@ class AdminUserUpdate(BaseModel):
     conversation_daily_minutes: int | None = Field(default=None, ge=0)
     conversation_weekly_minutes: int | None = Field(default=None, ge=0)
     monthly_tokens_limit: int | None = Field(default=None, ge=0)
-    subscription_status: (
-        Literal[
-            "none",
-            "trialing",
-            "active",
-            "past_due",
-            "canceled",
-            "incomplete",
-            "incomplete_expired",
-            "unpaid",
-            "paused",
-        ]
-        | None
-    ) = None
-    subscription_ends_at: datetime | None = None
-
-    @field_validator("subscription_ends_at")
-    @classmethod
-    def strip_subscription_ends_at_tz(cls, v: datetime | None) -> datetime | None:
-        if v is not None and v.tzinfo is not None:
-            return v.replace(tzinfo=None)
-        return v
 
 
 class AdminUserResponse(BaseModel):
@@ -89,16 +67,12 @@ class AdminUserResponse(BaseModel):
     conversation_daily_minutes: int = settings.DEFAULT_CONVERSATION_DAILY_MINUTES
     conversation_weekly_minutes: int = settings.DEFAULT_CONVERSATION_WEEKLY_MINUTES
     monthly_tokens_limit: int = settings.DEFAULT_MONTHLY_TOKENS_LIMIT
-    stripe_customer_id: str | None = None
-    stripe_subscription_id: str | None = None
-    subscription_status: str = "none"
-    subscription_ends_at: datetime | None = None
     created_at: datetime
     last_login: datetime | None
 
     model_config = {"from_attributes": True}
 
-    @field_serializer("created_at", "last_login", "subscription_ends_at")
+    @field_serializer("created_at", "last_login")
     def serialize_datetime(self, v: datetime | None, _info):  # noqa: ANN001
         return v.isoformat() if v else None
 
@@ -120,9 +94,6 @@ class AdminOverviewStatsResponse(BaseModel):
     users_total: int = 0
     users_active: int = 0
     users_inactive: int = 0
-    subscriptions_active: int = 0
-    subscriptions_trialing: int = 0
-    subscriptions_past_due: int = 0
     feedback_total: int = 0
     feedback_pending: int = 0
     feedback_bug_pending: int = 0

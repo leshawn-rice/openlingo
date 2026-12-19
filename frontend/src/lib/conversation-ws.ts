@@ -54,7 +54,7 @@ export interface SessionWarningMessage {
 export interface SessionEndMessage {
   type: 'session_end'
   reason: 'max_duration' | 'inactivity'
-  limit?: 'daily' | 'weekly' | 'freemium'
+  limit?: 'daily' | 'weekly'
   turn_id?: number
 }
 
@@ -68,10 +68,6 @@ export interface ErrorMessage {
   type: 'error'
   code: string
   message?: string
-  reason?: 'freemium_exhausted' | 'freemium_unavailable'
-  feature?: 'voice' | 'situations'
-  remaining?: number
-  limit?: number
   turn_id?: number
 }
 

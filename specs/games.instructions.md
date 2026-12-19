@@ -9,7 +9,7 @@ applyTo: "backend/app/{models/game,schemas/games,routers/games,services/games,se
 
 `/games` belongs to the authenticated app layout and the middleware's protected-route list.
 The shared main navigation places Games after Conversation in desktop and mobile menus.
-The catalog page has no subscription restriction or Premium badge.
+The catalog page has no access restriction beyond authentication.
 
 ## Catalog and empty state
 
@@ -162,17 +162,14 @@ Leaving preserves progress. Explicit abandonment closes a ready game without XP 
 
 ## Admission, activity and XP
 
-`FREEMIUM_GAMES_DAILY` in `backend/app/core/config.py` controls new games per user/UTC day
-across languages and game types. Zero blocks new free games. Active/trialing subscriptions,
-active freemium trials and Stripe-disabled deployments
-bypass this quota. Normal maintenance blocks new generation for non-admins; saved games remain usable.
+New games are not limited by a daily allowance. Normal maintenance blocks new generation for
+non-admins; saved games remain usable.
 
-Admission uses PostgreSQL, not the best-effort Redis counters of other features. Under a user-row
-`FOR NO KEY UPDATE` lock, a new session reserves a slot. Valid content and consumption commit together;
-generation failure releases the reservation. Expired reservations no longer count. The reservation's
-creation UTC date owns its consumption even if generation finishes after midnight. Admission records
-survive plan/language deletion and cascade only with the account. Finishing/resuming requires no new
-admission, even after subscription expiry or quota exhaustion.
+Each new session gets a PostgreSQL admission record created under a user-row `FOR NO KEY UPDATE` lock.
+It tracks the generation lifecycle: valid content marks it consumed in the same transaction, and
+generation failure or expiry releases it. Admission records survive plan/language deletion and cascade
+only with the account, so a request ID cannot be replayed after its plan is deleted.
+Finishing/resuming requires no new admission.
 
 Each newly accepted answer records activity in its plan on its captured UTC date. Completion awards
 5 XP plus 2 per fully correct challenge (both Detective steps, the accepted Sentence Order submission,
@@ -196,7 +193,7 @@ matching Everyday situations: a bold 14 px title and description below, without 
 Cards retain surface panels, a responsive grid, `fl-*` tokens, and existing light/dark themes.
 Interface text uses Geist Sans.
 The title is an `h1`; the empty state and game cards use `h2` headings. Game pages reuse the shared
-quota/paywall banners, confirmation dialog and pagination; choices are keyboard-operable buttons.
+confirmation dialog and pagination; choices are keyboard-operable buttons.
 
 Navigation and game UI text are localized in every interface catalog. The shared app shell
 retains its language selector; a saved game continues to identify and use its persisted language.

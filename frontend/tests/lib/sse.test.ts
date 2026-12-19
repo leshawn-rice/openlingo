@@ -22,10 +22,7 @@ describe('readSseData', () => {
     for await (const event of readSseData<Record<string, unknown>>(stream)) {
       events.push(event)
     }
-    expect(events).toEqual([
-      { token: 'Hello' },
-      { memory_updated: true },
-    ])
+    expect(events).toEqual([{ token: 'Hello' }, { memory_updated: true }])
   })
 
   it('supports CRLF and CR framing while ignoring malformed events', async () => {

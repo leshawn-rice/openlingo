@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 
 PASSWORD_PATTERN = re.compile(r"^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{10,25}$")
@@ -177,13 +177,6 @@ class UserResponse(BaseModel):
     avatar: str | None = None
     bio: str | None = None
     learning_goals: list[str] | None = None
-    subscription_status: str = "none"
-    subscription_ends_at: datetime | None = None
-    cancel_at_period_end: bool = False
-    trial_used: bool = False
-    assessment_voice_trial_used: bool = False
-    freemium_trial_ends_at: datetime | None = None
-    freemium_trial_used: bool = False
     dismissed_dashboard_banner_revision: int | None = None
     created_at: datetime
 
@@ -205,13 +198,9 @@ class UserResponse(BaseModel):
                 pass
         return None
 
-    @field_serializer("created_at", "subscription_ends_at")
+    @field_serializer("created_at")
     def serialize_datetime(self, v: datetime | None, _info):
         return v.isoformat() if v else None
-
-    @field_serializer("freemium_trial_ends_at")
-    def serialize_trial_expiration(self, v: datetime | None, _info: object) -> str | None:
-        return v.replace(tzinfo=UTC).isoformat() if v else None
 
 
 class UserUpdateRequest(BaseModel):

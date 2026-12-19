@@ -1,9 +1,9 @@
 ---
-description: "Complete API reference for FreeLingo: all REST endpoints and the WebSocket voice conversation endpoint, grouped by router."
+description: "Complete API reference for OpenLingo: all REST endpoints and the WebSocket voice conversation endpoint, grouped by router."
 applyTo: "backend/**"
 ---
 
-# API Endpoints — FreeLingo
+# API Endpoints — OpenLingo
 
 Most REST endpoints are prefixed under `/api`. The public health check is at `/health`. The WebSocket endpoint is at `/ws/conversation`.
 
@@ -17,8 +17,8 @@ behavior; `umami.instructions.md` owns analytics event semantics, privacy, dedup
 
 ## Postman templates and maintenance
 
-The project owner's private **Proyectos** Postman workspace contains the **FreeLingo** collection and
-the **FreeLingo — Development** environment for backend exploration, manual testing, and native
+The project owner's private **Proyectos** Postman workspace contains the **OpenLingo** collection and
+the **OpenLingo — Development** environment for backend exploration, manual testing, and native
 iOS/Android integration. These resources belong to the project owner and are not publicly accessible
 or included with the open-source repository. The identifiers below are maintainer references, not
 public access links. External contributors can use the backend contract and this specification
@@ -53,21 +53,9 @@ of truth.
 
 ## Config — `/api/config`
 
-- **GET `/api/config`** — Rate limit: 60/min. Public runtime configuration flags for the frontend. Returns non-sensitive values including `allow_registration` (boolean, from `settings.ALLOW_REGISTRATION`), Stripe enablement/prices, TTS provider and logical `openai_tts_voice`/`gemini_tts_voice` defaults (`female` or `male`), `maintenance_mode`, `freemium_trial_enabled`, and `dashboard_banner`. Actual cloud voice mappings remain backend-only. The banner field is `null` when no active singleton exists; otherwise it is `{revision, translations}` and omits admin-only source locale, active state, and timestamps.
+- **GET `/api/config`** — Rate limit: 60/min. Public runtime configuration flags for the frontend. Returns non-sensitive values including `allow_registration` (boolean, from `settings.ALLOW_REGISTRATION`), `analytics_enabled`, TTS provider and logical `openai_tts_voice`/`gemini_tts_voice` defaults (`female` or `male`), `maintenance_mode`, and `dashboard_banner`. Actual cloud voice mappings remain backend-only. The banner field is `null` when no active singleton exists; otherwise it is `{revision, translations}` and omits admin-only source locale, active state, and timestamps.
 
 ---
-
-## Freemium — `/api/freemium`
-
-- **GET `/status`** — Rate limit: 60/min. Auth: get_current_user. Returns a flat response with `trial_active`, `trial_ends_at`, `chat_remaining`, `chat_limit`, `lessons_remaining`, `lessons_limit`, `listening_remaining`, `listening_limit`, `reading_remaining`, `reading_limit`, `games_remaining`, `games_limit`, `grammar_practice_remaining`, `grammar_practice_limit`, `situations_remaining`, `situations_limit`, `voice_remaining_seconds`, and `voice_limit_seconds`. Games and Grammar Practice use separate durable PostgreSQL admissions; other counters use Redis. A configured freemium feature limit of `0` blocks new free usage. The endpoint still reports configured values when Stripe is disabled; subscription enforcement decides whether they apply.
-
-Shared consuming-feature dependencies return HTTP 402 with
-`detail: {reason: "freemium_exhausted", feature, remaining, limit}` for a confirmed exhausted quota.
-Unavailable quota checks instead return `reason: "freemium_unavailable"` with the feature and
-placeholder zero balances; those zeros do not establish exhaustion or a configured zero limit.
-Read-only dependencies can return `detail: "subscription_required"` when the feature limit is zero.
-Voice has the compatible additive envelope documented below. Access policy belongs to
-`subscriptions-freemium.instructions.md`.
 
 ## Analytics — `/api/analytics`
 
@@ -95,8 +83,7 @@ always contains the canonical ID. A request whose session was deleted returns 40
 - **POST `/{game_type}`** — same accepted types. 5/min, maintenance checked, 202. Body: UUID `request_id`, positive
   `study_plan_id`, `mode`. New request UUIDs require a matching active plan; a missing active plan
   returns 404. Returns a session, reusing its request UUID
-  or the plan's active game of that type. Reserves the shared game quota for new free work;
-  402 when exhausted, 409 on changed
+  or the plan's active game of that type. 409 on changed
   context, conflicting UUID or missing mode sources. Only newly created work starts generation.
   Every accepted request UUID is bound to its returned session and submitted plan/mode/game type, even when
   reusing an active game of another mode. Retrying returns that same session after completion or
@@ -160,32 +147,17 @@ omitting it or sending `null` leaves it unchanged. Strings and numbers are rejec
 - **POST `/login`** — Rate limit: 10/min. Returns `access_token` (JWT) and sets the refresh token in an httpOnly cookie. Lifetimes derive from backend `Settings.ACCESS_TOKEN_EXPIRE_MINUTES` and `Settings.REFRESH_TOKEN_EXPIRE_DAYS` (`backend/app/core/config.py`, with environment overrides); see `platform.instructions.md`.
 - **POST `/refresh`** — Rate limit: 60/min. Requires a valid refresh cookie, rotates it and returns a new `access_token`. Optional `Authorization: Bearer ...` and `X-Expected-User-ID` (positive PostgreSQL-range integer; invalid values return 422) restrict renewal to the client's known account. The bearer must have a valid HS256 signature and `sub`/`exp` claims; expiry is ignored only for this context comparison. Invalid bearer context returns 401. Each supplied expectation must match the account in Redis; a mismatch returns 409 `auth_context_changed` before consuming the refresh token or setting a replacement cookie. Expectations never authorize renewal without a valid cookie. Omitting both supports initial restoration with no known client identity.
 - **POST `/logout`** — Rate limit: 60/min. Deletes refresh token from Redis, clears cookie
-- **GET `/me`** — Rate limit: 60/min. Returns authenticated user profile, including subscription fields (`subscription_status`, `subscription_ends_at`, `cancel_at_period_end`, `trial_used`, `assessment_voice_trial_used`), freemium fields (`freemium_trial_ends_at`, `freemium_trial_used`), and nullable `dismissed_dashboard_banner_revision`. An optional retroactive freemium-trial write failure rolls back and reloads the persisted profile before responding; eligibility and retry behavior are defined in `subscriptions-freemium.instructions.md`.
+- **GET `/me`** — Rate limit: 60/min. Returns the authenticated user profile, including nullable `dismissed_dashboard_banner_revision`.
 - **PATCH `/me`** — Rate limit: 60/min. Updates display name, email, password, native language, target language, UI locale, bio, learning goals, and conversation settings (`conversation_max_duration` ∈ {900, 1800}, `conversation_inactivity_timeout` ∈ {60, 180, 300}, `conversation_speech_pause` ∈ {0, 1000, 2000, 3000} milliseconds, where `0` means automatic). `native_language` and `ui_locale` accept their respective canonical codes (maximum 10 characters; see [Platform](platform.instructions.md#language-roles-and-internationalization)). Registration and administrative user creation use the same native-language contract. The Chinese account codes are `zh-Hans` and `zh-Hant`; Japanese, Korean, and Czech use `ja`, `ko`, and `cs`. The study-language codes `zh-CN`, `ja-JP`, `ko-KR`, and `cs-CZ` are not account locale aliases. Unsupported account codes return HTTP 422.
 - **POST `/me/avatar`** — Rate limit: 60/min. Uploads the authenticated user's profile avatar (JPEG/PNG, max 2 MB). Validates the declared content type, image signature, and minimal image structure, stores the image on disk under `/app/avatars` using a non-predictable UUID filename, and returns the user profile with `avatar` set to a cache-busted internal reference (`/api/avatars/{uuid}.{ext}?v={ms}`). The file reference is not publicly served.
 - **GET `/me/avatar-file`** — Rate limit: 60/min. Authenticated current-user avatar retrieval endpoint. Returns only the authenticated user's own avatar file; this is the supported image retrieval path used by the frontend. Responses are marked `Cache-Control: private, no-store`; client-side avatar reuse is handled by the frontend blob cache keyed by the stored avatar reference.
 - **DELETE `/me/avatar`** — Rate limit: 60/min. Removes profile avatar (sets to null)
-- **DELETE `/me`** — Rate limit: 5/min. Deletes own account and all associated data (CASCADE), returning 204. Forbidden for admin accounts. Requires the shared billing precondition below; it never cancels provider billing automatically.
+- **DELETE `/me`** — Rate limit: 5/min. Deletes own account and all associated data (CASCADE), returning 204. Forbidden for admin accounts.
 - **GET `/quota`** — Rate limit: 60/min. Returns the authenticated user's conversation usage, limits and token usage. `daily_remaining_seconds` and `weekly_remaining_seconds` are exact relative to recorded usage: `null` for unlimited, `0` for exhausted. Reading the balance does not reserve or consume time.
 - **GET `/verify-email`** — Rate limit: 60/min. Verifies email via one-time token (query param `token`, TTL 24h in Redis)
 - **POST `/resend-verification`** — Rate limit: 3/min. Sends a new verification email to the authenticated user
 - **POST `/forgot-password`** — Rate limit: 5/min. Sends password reset link to the given email. Always returns 200 (anti-enumeration).
 - **POST `/reset-password`** — Rate limit: 5/min. Resets password using one-time token (TTL 1h in Redis)
-
-### Account deletion errors
-
-`DELETE /api/auth/me` and `DELETE /api/admin/users/{id}` share these responses, with a string `detail`:
-
-- `409 subscription_cancellation_required`: subscription renewal must be canceled first. Confirmed
-  scheduled cancellation can satisfy this condition before access expires.
-- `409 billing_checkout_pending`: Checkout remains open, a known Session has no confirmed terminal
-  outcome, or a reservation without a Session ID has not reached its stored deadline. Deadline expiry
-  does not bypass the remaining live Customer billing checks.
-- `503 billing_verification_unavailable`: provider billing state could not be verified, including an
-  obsolete RevenueCat snapshot; retry is permitted without assuming cancellation or deletion.
-
-These billing rejections precede local deletion/session side effects. Provider verification, locking,
-and cancellation policy belong to `subscriptions-freemium.instructions.md` (Account deletion and billing).
 
 ---
 
@@ -193,18 +165,18 @@ and cancellation policy belong to `subscriptions-freemium.instructions.md` (Acco
 
 Requires `role="admin"`. All endpoints return 403 for non-admin users.
 
-- **GET `/stats`** — Rate limit: 60/min. Aggregated admin overview metrics: total/enabled/disabled accounts (`users_active` means enabled), active/trialing/past_due subscriptions, total feedback, pending feedback, pending bug reports, and reviews pending approval.
+- **GET `/stats`** — Rate limit: 60/min. Aggregated admin overview metrics: total/enabled/disabled accounts (`users_active` means enabled), total feedback, pending feedback, pending bug reports, and reviews pending approval.
 - **GET `/analytics/activity`** — Returns `{days: [{date, learners}]}` for the last 30 complete UTC days in chronological order.
 - **GET `/analytics`** — Optional `days=7|30|90` (default `30`, unsupported values return 422) selects the feature window. Returns:
   - `days` (the fixed 30-day daily series), `weekly`, `monthly`, and `repeat_weekly` (each comparison is `{current, previous}`).
   - `population` (`{last_7, days_8_30, over_30, never}`), `frequency` (`{one, two_three, four_seven, eight_thirteen, fourteen_plus}`), and `movement` (eight `{week, new, continuing, reactivated, not_returned}` rows).
   - `features` (`{feature, learners, repeat_learners, volume}`), `activation` (`{week, registered, planned, practised}`), and `retention` (`{week, started, returned}`; `returned` is null for an immature cohort). See [Admin analytics](admin-analytics.instructions.md) for definitions, sources, and coverage.
 - **GET `/health`** — Rate limit: 60/min. Private admin diagnostic health check. Returns DB, Redis, TTS, and STT dependency status as `{"status":"ok"|"degraded","checks":{...}}`; returns HTTP 503 when any dependency check fails.
-- **GET `/users`** — Rate limit: 60/min. Lists users (paginated). Query params: `skip` (default 0), `limit` (default 10, max 100), `q` (search by username or email), `subscription` (`none`, `trialing`, `active`, `past_due`, `canceled`, `incomplete`, `incomplete_expired`, `unpaid`, `paused`), `role` (`user`, `admin`), and `is_active` (`true`, `false`). Returns `{items, total, skip, limit}`.
+- **GET `/users`** — Rate limit: 60/min. Lists users (paginated). Query params: `skip` (default 0), `limit` (default 10, max 100), `q` (search by username or email), `role` (`user`, `admin`), and `is_active` (`true`, `false`). Returns `{items, total, skip, limit}`.
 - **POST `/users`** — Rate limit: 60/min. Creates user directly (bypasses `ALLOW_REGISTRATION`). Body requires `username`, `email`, `password`, `display_name`, `native_language`, `target_language`, and optional `role`; sends verification email if `EMAIL_ENABLED=true`. `target_language` must be a canonical supported study-language code: Chinese is `zh-CN`; passing either UI/native code (`zh-Hans` or `zh-Hant`) as the target returns HTTP 422.
-- **GET `/users/{id}`** — Rate limit: 60/min. User detail, including admin-only Stripe identifiers (`stripe_customer_id`, `stripe_subscription_id`) and subscription state.
-- **PATCH `/users/{id}`** — Rate limit: 60/min. Edits role, activity, verification, display name, conversation/token quotas, `subscription_status`, and `subscription_ends_at`. Subscription status accepts the states exposed by the user schema. Activation defaults precede explicit quota overrides in the same locked transaction; see `subscriptions-freemium.instructions.md` (Administration).
-- **DELETE `/users/{id}`** — Rate limit: 5/min. Deletes account and all associated data (CASCADE), returning `{"detail":"User deleted"}`. Self-deletion through this route returns 400. Shares the account-deletion billing errors above and never cancels provider billing automatically.
+- **GET `/users/{id}`** — Rate limit: 60/min. User detail, including quota settings.
+- **PATCH `/users/{id}`** — Rate limit: 60/min. Edits role, activity, verification, display name, and conversation/token quotas in one locked transaction; see `quotas-maintenance.instructions.md` (Administration).
+- **DELETE `/users/{id}`** — Rate limit: 5/min. Deletes account and all associated data (CASCADE), returning `{"detail":"User deleted"}`. Self-deletion through this route returns 400.
 - **GET `/users/{id}/stats`** — Rate limit: 60/min. Returns plan summary, active days, XP, streak, lessons, exercises, chat messages, chat/conversation token breakdown, completion-test data, and per-language usage.
 - **GET `/users/{id}/quota`** — Rate limit: 60/min. Reports the user's daily and weekly conversation balances and weekly session usage, including the same remaining-seconds fields as `GET /api/auth/quota`. Omits monthly token usage.
 - **POST `/invite`** — Rate limit: 60/min. Generates single-use invite link (48h Redis TTL)
@@ -243,57 +215,9 @@ Requires `role="admin"`. Translation previews and saves must contain exactly the
 
 ---
 
-## Billing — `/api/billing`
-
-Registered only when `STRIPE_ENABLED=true`.
-
-With RevenueCat enabled, Checkout and explicit self/admin synchronization also publish customer
-profile attributes best-effort. Name, email, or native-language changes through `PATCH /api/auth/me`,
-and display-name changes through `PATCH /api/admin/users/{id}`, publish the saved profile as well.
-Attribute-write failures do not fail these operations or change their response schemas. The attribute
-list, timeout, and country-estimate semantics are owned by `subscriptions-freemium.instructions.md`.
-
-- **POST `/checkout`** — Rate limit: 60/min. Auth: get_current_user. Creates or reuses a Stripe Checkout Session for `monthly` or `yearly`, returning `{url}`. Durable per-user reservations and idempotency keys protect Customer and Session creation retries; changing prices expires the previous open session before replacement. The same open session can resume its own incomplete initial payment. Returns `409 subscription_already_active` for an existing Premium account or live active/trialing Stripe subscription, and `409 subscription_payment_pending` for other incomplete purchases or a completed session whose payment remains incomplete. Live Stripe subscriptions in `past_due`, `unpaid`, or `paused` return a Customer Portal URL instead of creating another purchase. When RevenueCat is enabled it reconciles access first; Stripe checks only control billing navigation. Provider failures return `503`; a definitive expiry validation rejection can renew an undiscovered reservation instead of blocking retries until expiry. No client-supplied customer, session, or subscription identity is accepted.
-- **POST `/portal`** — Rate limit: 60/min. Auth: get_current_user. Returns `{url}`. With RevenueCat enabled, uses the customer's verified HTTPS management URL when present; otherwise creates a Stripe Customer Portal session asynchronously for users with a `stripe_customer_id`. RevenueCat failures, invalid data, or unsafe URLs fall back to the authenticated user's stored Stripe customer; without one they return `503`. Stripe failures return `503 Stripe billing unavailable` without modifying billing identity or access. A successful read with no management URL and no Stripe customer returns `400`.
-- **POST `/webhook`** — Rate limit: 200/min. Public network access but requires a valid Stripe signature before processing. Handles checkout/session and subscription lifecycle events. Recognized events require an event ID; receipts commit with account changes and deduplicate retries. Stripe-only handlers retrieve current Subscription state under a user-row lock rather than applying potentially old event snapshots. Subscription update/delete and invoice payment-failed events ignore IDs differing from the current `stripe_subscription_id`; late Checkout completions cannot replace a current non-terminal subscription or a different persisted Customer. Invoice handling supports both legacy `invoice.subscription` and current `invoice.parent.subscription_details.subscription` shapes and ignores one-off invoices. Unknown provider statuses preserve the existing status. Quotas apply on activation transitions only. Invalid payload/signature/event ID returns 400; processing failures roll back and return 500 so Stripe retries.
-
-With `REVENUECAT_ENABLED=true`, Stripe webhooks retain identifiers and verified trial usage but do
-not modify shared access state or quotas. The following routes are registered only when both billing
-flags are enabled:
-
-- **POST `/revenuecat/webhook`** — Rate limit: 200/min. Public network access, authenticated by the exact
-  configured Authorization header. Accepts RevenueCat's API v1 `{api_version, event}` envelope and
-  verifies current customer entitlements with RevenueCat rather than applying transaction fields.
-  The handler applies [environment and store filters](subscriptions-freemium.instructions.md#entitlement-reconciliation)
-  independently to each account, including both sides of a transfer. Returns `200 {received: true}`
-  for processed or duplicate events, dashboard tests, events with no eligible IDs, and unknown accounts.
-  Bad authorization returns `401`; malformed envelopes or unsupported API versions return `400`;
-  unavailable configuration or reconciliation failure returns `503`. The event receipt and changes
-  to all selected accounts commit atomically.
-- **POST `/sync`** — Rate limit: 10/min. Auth: get_current_user. No body is required; the authenticated
-  account is the only synchronization target. Returns `{subscription_status, subscription_ends_at,
-  cancel_at_period_end, purchase_allowed, purchase_block_reason}` with the persisted status and UTC ISO
-  expiration or null. A successful response includes `purchase_allowed: true` with a null reason, or
-  `false` with a [purchase block reason](subscriptions-freemium.instructions.md#purchase-eligibility).
-  A blocked purchase still returns `200`. RevenueCat reconciliation failure returns `503` and preserves
-  the previous snapshot. A subsequent Stripe error or eight-second verification timeout returns
-  `503` with `detail: "billing_verification_unavailable"` and preserves the newly committed snapshot.
-- **POST `/revenuecat/sync/{user_id}`** — Rate limit: 10/min. Auth: require_admin. Required JSON body:
-  `{import_stripe?: boolean}`, default false. Reconciles the specified account; true first imports its
-  persisted Stripe Subscription ID using the configured RevenueCat Stripe-app public key. Returns
-  `{subscription_status, subscription_ends_at, cancel_at_period_end}` without checking purchase
-  eligibility, `404` for an unknown account, or `503` for failed provider operations or missing
-  import configuration. Importing a caller-supplied receipt is not supported.
-
-Public profile responses retain their existing fields. `subscription_status` exposes the last
-confirmed persisted state, consistently with access checks and admin reporting. A cached expiration
-date passing does not change that status; RevenueCat revocation requires successful reconciliation.
-
----
-
 ## Assessment — `/api/assessment`
 
-Placement assessment, plan creation, post-assessment voice trial, and end-of-level testing. Account onboarding is a separate platform flow.
+Placement assessment, plan creation, and end-of-level testing. Account onboarding is a separate platform flow.
 
 For `POST /complete`, an explicit body `target_language` determines the new plan's language and cannot
 be overridden by a stored quiz session. If omitted or null, resolution checks the Redis session scoped to
@@ -312,8 +236,7 @@ disabled codes return `422` before curriculum dispatch or any state change; they
   Optional UUID header `X-Assessment-Attempt` correlates the measurement signal with `/started`;
   omission preserves evaluation behavior. A supplied invalid UUID returns 422.
 - **POST `/free-write`** — Rate limit: 10/min. Evaluates free-write text for CEFR placement through LLM JSON parsing.
-- **POST `/complete`** — Rate limit: 10/min. Persists results and creates a StudyPlan. Rejects the same invalid dimensions and undersized grids as `POST /api/study-plan/generate` (422 and 400), before any state change. When `STRIPE_ENABLED=true`, the user is not subscribed, and `assessment_voice_trial_used=false`, the response includes `voice_trial: {available, token, duration_seconds, expires_in_seconds}` for a one-time voice demo. `duration_seconds` comes from `ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS` in backend `Settings` (`backend/app/core/config.py`, with environment overrides).
-- **POST `/voice-trial`** — Rate limit: 10/min. Body: `{target_language?}`. Regenerates a fresh post-assessment voice demo token for the user's active study plan in that language when `STRIPE_ENABLED=true`, the user is not subscribed, and `assessment_voice_trial_used=false`. Used when the student previously skipped the demo and returns to the assessment page.
+- **POST `/complete`** — Rate limit: 10/min. Persists results and creates a StudyPlan. Rejects the same invalid dimensions and undersized grids as `POST /api/study-plan/generate` (422 and 400), before any state change. Returns `{plan_id, cefr_level}`.
 - **GET `/level-test/questions/{plan_id}`** — Rate limit: 5/min. Generates a 20-question level test (LLM, constrained to studied content). Returns `plan_id`, `cefr_level`, the plan's `target_language`, and `questions`. Returns 403 until the plan reaches its final position with no pending lesson from a passed day, unless a result is already persisted.
 - **POST `/level-test/submit`** — Rate limit: 10/min. Submits level test answers → score + recommendation. Applies the same eligibility rule as question generation and returns 403 before the final position or with pending passed-day lessons, unless a result is already persisted.
 - **GET `/level-test/result/{plan_id}`** — Rate limit: 60/min. Returns test result and recommendation (`"advance"`, `"extend"`, or `"repeat"`). Requires a persisted result; it is not affected by eligibility.
@@ -368,11 +291,11 @@ Plan responses from `/current` and `/generate` share `StudyPlanResponse`, includ
 
 ## Lessons — `/api/lessons`
 
-Lesson viewing and exercise answering use `get_current_user` (always free). Only completion is gated by `require_subscription_or_freemium("lessons")`.
+Lesson viewing, exercise answering, and completion use `get_current_user`.
 
 - **GET `/{lesson_id}`** — Rate limit: 60/min. Auth: get_current_user. Returns `{lesson, exercises, target_language}`; `target_language` comes from the lesson's persisted study plan, independently of the active language. Exercises include the stored `feedback_language`, nullable for unanswered exercises and older feedback. Exercise responses include optional `native_explanation` and `native_hint` copied from generated lesson JSON when available. Lesson content may include enriched vocabulary items with optional native-language translation, example translation, usage note, and reading fields.
 - **POST `/{lesson_id}/start`** — Rate limit: 60/min. Auth: get_current_user. Validates ownership and returns the lesson; no in-progress state is persisted.
-- **POST `/{lesson_id}/complete`** — Rate limit: 60/min. Auth: get_current_user; subscription/freemium quota is checked only when applying the first completion. Locks the lesson row and atomically commits completion, progress, XP, competencies, and eligible unit/level rewards. Checks the level milestone even when the evaluation was recorded before the last teaching lesson, including lessons without a unit. Repeated calls preserve `completed_at`, base lesson XP, completion counters, competencies, and quota, including when the user's freemium quota is exhausted. They can grant a first eligible unit/level reward missing from the ledger, using the resubmission's UTC day. Existing reward keys prevent duplicate credit or new activity on further retries.
+- **POST `/{lesson_id}/complete`** — Rate limit: 60/min. Auth: get_current_user. Locks the lesson row and atomically commits completion, progress, XP, competencies, and eligible unit/level rewards. Checks the level milestone even when the evaluation was recorded before the last teaching lesson, including lessons without a unit. Repeated calls preserve `completed_at`, base lesson XP, completion counters, and competencies. They can grant a first eligible unit/level reward missing from the ledger, using the resubmission's UTC day. Existing reward keys prevent duplicate credit or new activity on further retries.
 - **POST `/{lesson_id}/native-explanation`** — Rate limit: 10/min. Auth: get_current_user. Generates and caches a native-language explanation for existing lessons at any CEFR level whose `content.native_explanation` is missing. Returned support includes translated text, key points, examples, common traps, and a mini-glossary. If already present, returns the cached explanation idempotently.
 - **POST `/exercises/{id}/native-explanation`** — Rate limit: 10/min. Auth: get_current_user. Generates and caches a concise native-language clarification for an exercise whose target-language `explanation` exists but whose generated JSON lacks `native_explanation`. If already present, returns the cached exercise-level explanation idempotently.
 - **POST `/exercises/{id}/native-hint`** — Rate limit: 10/min. Auth: get_current_user. Generates and caches a concise pre-answer native-language hint for an exercise whose generated JSON lacks `native_hint`. Hints must help without revealing the correct answer. If already present, returns the cached hint idempotently.
@@ -481,8 +404,7 @@ of active selection. Generation allowance is separate from Games.
   requiring current context or a new allowance. Changed parameters or a deleted result return 409
   `request_conflict`; a UUID owned by another user returns 404. A different UUID while that plan/topic
   has generating/ready work returns 409 with `{code: "practice_in_progress", session_id}`; no alias is
-  created. Exhaustion returns 402 with `{reason: "freemium_exhausted", feature: "grammar_practice",
-  remaining, limit}`. Newly admitted work starts an in-process background task.
+  created. Newly admitted work starts an in-process background task.
 - **GET `/sessions/{uuid}`** — 60/min. Returns saved state and remaining generation seconds.
   Expired generating sessions become failed and release their free reservation.
 - **POST `/sessions/{uuid}/answers`** — 60/min. Body: `{index, value}`, with strict integer index
@@ -504,7 +426,7 @@ See `grammar-practice.instructions.md` for scoring, generation, statistics, and 
 
 ## Chat — `/api/chat`
 
-Chat endpoints require authentication and maintenance/access policy. Conversation/history reads use the read-only subscription/freemium dependency, which remains available after consumable quota is exhausted when the feature limit is nonzero. Sending a message uses the consumable dependency. Memory management is separate and requires authentication only.
+Chat endpoints require authentication; sending a message is also maintenance-gated. Memory management is separate and requires authentication only.
 
 - **GET `/conversations`** — Rate limit: 60/min. Lists user's conversations (text + voice), ordered by `updated_at` desc. Response includes `source` (`chat` or `voice`).
 - **POST `/conversations`** — Rate limit: 60/min. Creates a new conversation.
@@ -564,31 +486,11 @@ context-free requests retain literal-text synthesis. This does not alter the Web
 
 Full-duplex voice conversation pipeline.
 
-Both `POST /api/conversation/warmup` and `/ws/conversation` require an authenticated user with subscription or freemium access when `STRIPE_ENABLED=true`, except for a valid post-assessment voice trial token. Both reject non-admin users while maintenance mode is active.
+Both `POST /api/conversation/warmup` and `/ws/conversation` require an authenticated, active user. Both reject non-admin users while maintenance mode is active.
 
-- **POST `/api/conversation/warmup`** — Rate limit: 20/min. Performs parallel best-effort TTS and STT probes within a shared 60-second budget before opening the WebSocket. Logs individual failures or budget exhaustion, cancels unfinished probes at the deadline, and returns ready even when probes fail or time out; this is not a strict provider-health check. A dedicated Next.js proxy forwards authentication and the request body with a 70-second deadline (504 on proxy timeout); the conversation client uses a 75-second abortable request timeout. Optional body: `{trial_token}`.
+- **POST `/api/conversation/warmup`** — Rate limit: 20/min. Performs parallel best-effort TTS and STT probes within a shared 60-second budget before opening the WebSocket. Logs individual failures or budget exhaustion, cancels unfinished probes at the deadline, and returns ready even when probes fail or time out; this is not a strict provider-health check. A dedicated Next.js proxy forwards authentication and the request body with a 70-second deadline (504 on proxy timeout); the conversation client uses a 75-second abortable request timeout.
 
-Voice-access denial preserves HTTP 402 with `detail: "subscription_required"` for warmup and
-WebSocket `type: "error", code: "subscription_required"` followed by close 1008. Both add top-level
-`reason: "freemium_exhausted" | "freemium_unavailable"` and `feature: "voice"`. `remaining` and
-`limit` are seconds and appear only when the quota check returned a known result; infrastructure
-failure never fabricates a zero balance. A later demo-validation failure can report unavailability
-alongside a known quota balance. Clients must inspect the reason rather than treating the legacy
-detail/code as proof of exhaustion.
-
-Situations additionally checks its own allowance on the WebSocket after source validation and before
-ordinary voice access. Denial emits `{type: "error", code: "subscription_required",
-feature: "situations", reason: "freemium_exhausted" | "freemium_unavailable"}` and closes with 1008.
-Exhaustion includes `remaining` and `limit` measured in starts; an unavailable check omits them.
-Warmup retains its ordinary voice-only access contract and does not consume a Situations start.
-
-**Authentication**: After the handshake, the client must send a JSON object containing a valid `token` within 10 seconds. The backend reads the token but does not require the `type` field to equal `auth`. Missing, malformed, or invalid authentication closes with code 1008.
-
-**Message flow**: Client sends an utterance → STT transcription → LLM generates full response → sentence-level TTS → binary audio fragments returned. The server starts the greeting as a cancellable task and immediately enters the receive loop; backend barge-in protocol remains available, while the current frontend ignores user speech during active tutor turns for stability.
-
-**Client → Server message types:**
-
-- **authentication JSON** — Payload may contain `type`, required `token`, `voice`, `target_language`, `context`, `voice_trial_token`, numeric `conversation_id`, and one optional practice source: positive integer `lesson_id`, UUID string `grammar_practice_session_id`, or the pair `situation_id` and `situation_study_plan_id`. Practice sources are mutually exclusive; Situations also excludes `voice_trial_token`. It authenticates and can reuse an owned conversation outside practice. Trial sessions require the atomic demo claim when that access path is selected; claim/credential/commit failure emits `type: "error", code: "internal_error"` and closes with 1011 before conversation creation. OpenAI and Gemini accept logical `female`/`male` choices, mapped to actual voices by the backend. Invalid choices fall back to the configured provider default.
+- **authentication JSON** — Payload may contain `type`, required `token`, `voice`, `target_language`, `context`, numeric `conversation_id`, and one optional practice source: positive integer `lesson_id`, UUID string `grammar_practice_session_id`, or the pair `situation_id` and `situation_study_plan_id`. Practice sources are mutually exclusive. It authenticates and can reuse an owned conversation outside practice. OpenAI and Gemini accept logical `female`/`male` choices, mapped to actual voices by the backend. Invalid choices fall back to the configured provider default.
 - **Free-conversation language** — An explicit `target_language` must be an exact supported code. Omission or null resolves the active language, then `en-GB`; the resolved value is also validated. Invalid values emit `error` with `code=invalid_target_language` and close 1008 before general session quota consumption or conversation creation. Only an owned active plan in the resolved language supplies the level and plan reference; without one, the session uses A2 and a null plan reference. Full resolution policy is defined in `voice-conversation.instructions.md`.
 - **Lesson practice** — When `lesson_id` is present, the server requires a completed lesson belonging to the authenticated user. Its persisted plan determines language, level, and provenance; client `context`, `target_language`, and `conversation_id` do not override them. Invalid IDs (including null, booleans, strings, and fractional numbers), missing, foreign, or incomplete lessons emit `error` with `code=lesson_practice_unavailable` and close 1008 before consuming general session quota. Each start creates a voice conversation titled with a localized `Practice: {lesson title}`. Lesson context remains in the voice system prompt throughout the session. Existing access, maintenance, quota, timeout, and transcript rules apply; a verbal completion suggestion never emits a new control event.
   IDs must be in `1..2147483647`, matching the lesson's database column. The WebSocket rejects out-of-range IDs before lesson SQL lookup, and the frontend applies the same range before loading lesson metadata.
@@ -605,7 +507,7 @@ Warmup retains its ordinary voice-only access contract and does not consume a Si
 - **Situations** — `situation_id` selects a canonical server-owned scenario and
   `situation_study_plan_id` selects an owned active plan as a strict JSON integer in `1..2147483647`.
   Both fields are required together and exclude the presence of `lesson_id`,
-  `grammar_practice_session_id`, or `voice_trial_token`, even when those fields are null.
+  `grammar_practice_session_id`, even when those fields are null.
   Invalid/null/unknown IDs, partial pairs, conflicting sources, and unavailable plans emit
   `{type: "error", code: "situation_unavailable"}` and close 1008. Source validation precedes
   quota consumption. The plan determines language, CEFR level, and provenance; client context,
@@ -621,10 +523,8 @@ Warmup retains its ordinary voice-only access contract and does not consume a Si
 
 - **`status`** — Pipeline state hint; turn-associated frames can include `turn_id`.
 - **`situation_started`** — Exactly `{type: "situation_started"}`, sent only for Situations after
-  conversation persistence and pipeline construction, before feature-usage recording and
-  `pipeline.run`. A successful server send marks admission, not confirmed client receipt or successful
-  provider output. It is also emitted for subscription/trial/Stripe-disabled access. Accounting and
-  failure semantics belong to `subscriptions-freemium.instructions.md`.
+  conversation persistence and pipeline construction, before `pipeline.run`. A successful server send marks admission, not confirmed client receipt or successful
+  provider output.
 - **`transcript`** — User STT result and assistant streaming/final text; turn-associated frames can include `turn_id`.
 - **binary frame** — Payload: one complete synthesized TTS fragment in the adapter's format (WAV or MP3), without additional metadata or control frames.
 - **`barge_in`** — Payload: `{}`. Description: Current greeting/response was cancelled by new audio; client cancels playback
@@ -632,7 +532,7 @@ Warmup retains its ordinary voice-only access contract and does not consume a Si
 - **`memory_updated`** — Confirms a memory save committed during the turn.
 - **`turn_complete`** — Assistant turn fully processed; includes the associated turn ID when available.
 - **`session_warning`** — `remaining_seconds` and `reason` (`inactivity` or `max_duration`). For a maximum duration of 60 seconds or less the server warns immediately with the full remaining duration.
-- **`session_end`** — `reason` is `inactivity` or `max_duration`. When an allowance limits the session, `reason` remains `max_duration` and `limit` identifies the balance used at admission (`daily`, `weekly` or `freemium`), not necessarily the current balance after a UTC reset. Ties favor `freemium`, then `daily`, then `weekly`, over the session duration.
+- **`session_end`** — `reason` is `inactivity` or `max_duration`. When an allowance limits the session, `reason` remains `max_duration` and `limit` identifies the balance used at admission (`daily` or `weekly`), not necessarily the current balance after a UTC reset. Ties favor `daily`, then `weekly`, over the session duration.
 - **`error`** — Payload: `{"code":"...","message":"..."}`. Description: Pipeline or policy error
 
 **Features:**
@@ -642,7 +542,7 @@ Warmup retains its ordinary voice-only access contract and does not consume a Si
 - **Serialized pipeline sends**: pipeline JSON frames, binary audio chunks, timeout warnings, and close frames are written through one send lock to avoid concurrent WebSocket writes. Startup admission is sent before the pipeline runs.
 - **VAD**: browser-level voice activity detection with `@ricky0123/vad-react`, Silero VAD v5, and ONNX WASM configured with one thread. Installation and lifecycle rules live in `voice-conversation.instructions.md`.
 - **Gapless playback**: `AudioQueue` schedules consecutive `AudioBufferSourceNode`s
-- **Session timeouts**: persisted user `conversation_max_duration` and `conversation_inactivity_timeout`, both in seconds, each with a 60 s warning. Initial values come from `DEFAULT_CONVERSATION_MAX_DURATION` and `DEFAULT_CONVERSATION_INACTIVITY_TIMEOUT` in backend `Settings`; an admitted assessment demo uses its token's configured duration instead. See `subscriptions-freemium.instructions.md` for configuration and overrides.
+- **Session timeouts**: persisted user `conversation_max_duration` and `conversation_inactivity_timeout`, both in seconds, each with a 60 s warning. Initial values come from `DEFAULT_CONVERSATION_MAX_DURATION` and `DEFAULT_CONVERSATION_INACTIVITY_TIMEOUT` in backend `Settings`. See `quotas-maintenance.instructions.md` for configuration and overrides.
 - **History**: a bounded in-memory buffer supplies LLM context; complete transcript messages are persisted in `chat_history` under the parent conversation.
 - **Warmup**: `POST /api/conversation/warmup` pre-heats TTS and STT models before opening the WebSocket
 
@@ -650,7 +550,7 @@ Warmup retains its ordinary voice-only access contract and does not consume a Si
 
 ## Listening — `/api/listening`
 
-Listening reads use read-only subscription/freemium access; generation and attempt submission use consumable access. Maintenance policy remains backend-enforced. Audio paths are rebuilt from configured storage, integer exercise IDs, and the persisted allowlisted `.mp3` or `.wav` extension, never an arbitrary database path.
+Listening endpoints require authentication. Maintenance policy remains backend-enforced. Audio paths are rebuilt from configured storage, integer exercise IDs, and the persisted allowlisted `.mp3` or `.wav` extension, never an arbitrary database path.
 
 Both comprehension domains expose `context: {study_plan_id, target_language, level}` and nullable
 `generation_remaining_seconds` in `/next` responses, in addition to the fields below. Remaining time
@@ -680,12 +580,12 @@ an invalid supplied UUID returns 422, and omission preserves attempt, XP, and qu
 
 - **GET `/next`** — Rate limit: 60/min. Returns immediately with `{available, exercise, generation_status, generation_error, generation_deadline}`; transcript and correct answers are omitted. Status is `idle`, `generating`, or `failed`; error is null, `timeout`, `generation_failed`, or `interrupted`; deadline is nullable UTC. Available exercises take priority. A supplied `wait` parameter does not enable long-polling.
 - **POST `/generate`** — Rate limit: 5/min. Optional `voice` query parameter; local Kokoro ignores it and uses its configured voice. OpenAI and Gemini accept only logical `female`/`male` choices, resolved by the backend, and reject an invalid supplied choice with 400 before background generation. Omission uses the backend default. Persisted exercise audio is not regenerated when preferences or provider configuration change. Acquires a renewable, owner-scoped language/level generation lease and returns HTTP 202 `{"status":"generating"}` whether it starts work or finds an existing job. Returns `{"status":"available"}` without generating when the user's pool already has an exercise.
-- **POST `/started`** — Rate limit: 20/min. Auth: require_subscription_or_freemium_readonly,
+- **POST `/started`** — Rate limit: 20/min. Auth: get_current_user,
   with maintenance and active-plan checks. Accepts the shared start-signal body/header above and returns 204.
-- **GET `/audio/{exercise_id}`** — Rate limit: 60/min. Auth: require_subscription_or_freemium_readonly. Serves the exercise's persisted MP3 (`audio/mpeg`) or WAV (`audio/wav`) as a `FileResponse`. The saved extension determines the MIME type independently of the current provider. Returns 404 if the exercise or its audio file does not exist.
+- **GET `/audio/{exercise_id}`** — Rate limit: 60/min. Auth: get_current_user. Serves the exercise's persisted MP3 (`audio/mpeg`) or WAV (`audio/wav`) as a `FileResponse`. The saved extension determines the MIME type independently of the current provider. Returns 404 if the exercise or its audio file does not exist.
 - **POST `/attempt`** — Rate limit: 20/min. Body: `{exercise_id, answers: dict[str,str], replay: bool=false, context}`. Returns `attempt_id`, score, XP, correct answers, and transcript. Initial duplicate attempts return 409; replay persists with the spaced-reward rules above. Attempt, reward, and daily activity commit together.
 - **POST `/attempts/{attempt_id}/questions/{question_index}/explanation`** — Rate limit: 10/min,
-  including cache hits. Auth: read-only subscription/freemium access plus maintenance. No body.
+  including cache hits. Auth: get_current_user plus maintenance. No body.
   Requires an owned saved attempt and owned persisted plan with matching exercise language;
   neither the active language nor a caller-supplied language determines ownership. Returns
   `{explanation, evidence, native_language, target_language}`. Native language comes from the profile;
@@ -693,20 +593,20 @@ an invalid supplied UUID returns 422, and omission preserves attempt, XP, and qu
   positive PostgreSQL integer range (question indices allow zero) return 422; busy/unavailable/invalid
   generation returns 503. No attempt, progress or quota is consumed. Shared cache/generation behavior is
   defined in `services.instructions.md` (Comprehension review help).
-- **GET `/history`** — Rate limit: 60/min. Auth: require_subscription_or_freemium_readonly. Returns paginated list of the user's past attempts with scores, XP, and transcripts. Query params: `skip` (default 0), `limit` (default 10, max 50).
+- **GET `/history`** — Rate limit: 60/min. Auth: get_current_user. Returns paginated list of the user's past attempts with scores, XP, and transcripts. Query params: `skip` (default 0), `limit` (default 10, max 50).
 
 ## Reading — `/api/reading`
 
-Reading reads use read-only subscription/freemium access; generation and attempt submission use consumable access. Exercise text is returned immediately and there is no audio endpoint.
+Reading endpoints require authentication. Exercise text is returned immediately and there is no audio endpoint.
 
-- **GET `/next`** — Rate limit: 60/min. Auth: require_subscription_or_freemium_readonly. Returns immediately with the oldest uncompleted `ReadingExercise` for the current plan's CEFR level and language. Text and questions are included, correct answers are omitted. Response: `{available, exercise, generation_status, generation_error, generation_deadline}`, with the same status contract as Listening. A supplied `wait` parameter does not enable long-polling.
-- **POST `/generate`** — Rate limit: 5/min. Auth: require_subscription_or_freemium. Acquires a renewable, owner-scoped per-(level, language) Redis lease and enqueues a bounded `BackgroundTask`. Returns HTTP 202 `{"status":"generating"}` for new or existing work, or `{"status":"available"}` when an exercise can already be used.
-- **POST `/started`** — Rate limit: 20/min. Auth: require_subscription_or_freemium_readonly,
+- **GET `/next`** — Rate limit: 60/min. Auth: get_current_user. Returns immediately with the oldest uncompleted `ReadingExercise` for the current plan's CEFR level and language. Text and questions are included, correct answers are omitted. Response: `{available, exercise, generation_status, generation_error, generation_deadline}`, with the same status contract as Listening. A supplied `wait` parameter does not enable long-polling.
+- **POST `/generate`** — Rate limit: 5/min. Auth: get_current_user. Acquires a renewable, owner-scoped per-(level, language) Redis lease and enqueues a bounded `BackgroundTask`. Returns HTTP 202 `{"status":"generating"}` for new or existing work, or `{"status":"available"}` when an exercise can already be used.
+- **POST `/started`** — Rate limit: 20/min. Auth: get_current_user,
   with maintenance and active-plan checks. Accepts the shared start-signal body/header above and returns 204.
 - **POST `/attempt`** — Rate limit: 20/min. Body: `{exercise_id, answers: dict[str,str], replay: bool=false, context}`. Returns `attempt_id`, score, XP, and correct answers. Initial duplicate attempts return 409; replay persists with the spaced-reward rules above. Attempt, reward, and daily activity commit together.
 - **POST `/attempts/{attempt_id}/questions/{question_index}/explanation`** — Rate limit: 10/min.
   Same post-attempt explanation contract as Listening above, using owned Reading attempts and passages.
-- **GET `/history`** — Rate limit: 60/min. Auth: require_subscription_or_freemium_readonly. Returns paginated list of the user's past attempts with scores, XP, exercise text, and correct answers. Query params: `skip` (default 0), `limit` (default 10, max 50).
+- **GET `/history`** — Rate limit: 60/min. Auth: get_current_user. Returns paginated list of the user's past attempts with scores, XP, exercise text, and correct answers. Query params: `skip` (default 0), `limit` (default 10, max 50).
 
 ---
 
@@ -739,7 +639,7 @@ User review endpoints. Admin moderation endpoints live under `/api/admin/reviews
 
 ## Memories — `/api/memories`
 
-All endpoints require `get_current_user` only. Memory management is not subscription-gated or maintenance-gated so every authenticated user can inspect and control stored personal context.
+All endpoints require `get_current_user` only. Memory management is not maintenance-gated so every authenticated user can inspect and control stored personal context.
 
 - **GET `/api/memories`** — Rate limit: 60/min. Returns all global memories for the authenticated user, oldest-first. Response: `{memories: [{id, content, source, created_at}]}`.
 - **POST `/api/memories`** — Rate limit: 10/min. Creates one trimmed 1-200 character memory with source `manual`. Returns HTTP 201, or 409 `memory_already_exists` for an exact duplicate.

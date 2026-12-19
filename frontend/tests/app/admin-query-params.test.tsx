@@ -74,11 +74,9 @@ describe('admin page query params', () => {
         learning_goals: [],
         conversation_max_duration: 30,
         conversation_inactivity_timeout: 3,
-        subscription_status: 'active',
-        subscription_ends_at: null,
       },
     })
-    useConfigStore.setState({ maintenanceMode: false, stripeEnabled: true })
+    useConfigStore.setState({ maintenanceMode: false })
     useLanguageStore.setState({ availableLanguageCodes: [] })
   })
 
@@ -116,8 +114,6 @@ describe('admin page query params', () => {
       if (url === '/api/admin/stats') {
         return jsonResponse({
           users_active: 41,
-          subscriptions_active: 7,
-          subscriptions_trialing: 3,
           users_total: 53,
         })
       }
@@ -136,28 +132,24 @@ describe('admin page query params', () => {
     expect(usersCall).toBeDefined()
     const url = String(usersCall![0])
     expect(url).toContain('q=blocked')
-    expect(url).toContain('subscription=past_due')
+    expect(url).not.toContain('subscription=')
     expect(url).toContain('role=user')
     expect(url).toContain('is_active=false')
     const active = await screen.findByText('41')
-    const subscribed = screen.getByText('7')
     const total = screen.getByText('53')
     expect(active.parentElement).toHaveTextContent('userMetricsActive')
-    expect(subscribed.parentElement).toHaveTextContent('userMetricsSubscribed')
     expect(total.parentElement).toHaveTextContent('userMetricsTotal')
-    expect(active).toAppearBefore(subscribed)
-    expect(subscribed).toAppearBefore(total)
+    expect(active).toAppearBefore(total)
   })
 
-  it('hides and ignores subscription filtering when Stripe is disabled', async () => {
+  it('ignores a legacy subscription filter in the URL', async () => {
     navigationState.pathname = '/admin/users'
     mockSearchParams.set('subscription', 'past_due')
-    useConfigStore.setState({ stripeEnabled: false })
+    useConfigStore.setState({})
     mockApiFetch.mockImplementation(async (url: string) =>
       url === '/api/admin/stats'
         ? jsonResponse({
             users_active: 1,
-            subscriptions_active: 0,
             users_total: 1,
           })
         : jsonResponse({
@@ -170,7 +162,6 @@ describe('admin page query params', () => {
                 role: 'user',
                 native_language: 'en',
                 is_active: true,
-                subscription_status: 'active',
               },
             ],
             total: 1,
@@ -322,7 +313,6 @@ describe('admin page query params', () => {
           return jsonResponse({
             users_total: 1,
             users_active: 1,
-            subscriptions_active: 0,
           })
         }
         return jsonResponse({
@@ -335,7 +325,6 @@ describe('admin page query params', () => {
               role: 'user',
               native_language: 'en',
               is_active: true,
-              subscription_status: 'none',
             },
           ],
           total: 1,
@@ -371,7 +360,6 @@ describe('admin page query params', () => {
         return jsonResponse({
           users_total: 1,
           users_active: 0,
-          subscriptions_active: 0,
         })
       }
     )
@@ -402,7 +390,6 @@ describe('admin page query params', () => {
       role: 'user',
       native_language: 'en',
       is_active: true,
-      subscription_status: 'none',
     }
     mockApiFetch.mockImplementation(
       async (url: string, options?: RequestInit) => {
@@ -416,7 +403,6 @@ describe('admin page query params', () => {
           return jsonResponse({
             users_total: 1,
             users_active: 1,
-            subscriptions_active: 0,
           })
         }
         if (url.startsWith('/api/admin/users?'))
@@ -481,7 +467,6 @@ describe('admin page query params', () => {
         role: 'user',
         native_language: 'en',
         is_active: true,
-        subscription_status: 'none',
       },
     ]
     mockApiFetch.mockImplementation(
@@ -494,7 +479,6 @@ describe('admin page query params', () => {
           return jsonResponse({
             users_total: 1,
             users_active: 1,
-            subscriptions_active: 0,
           })
         }
         if (url.startsWith('/api/admin/users?')) {
@@ -537,91 +521,5 @@ describe('admin page query params', () => {
     )
     expect(screen.queryByText('Ada')).toBeNull()
     expect(screen.getByRole('button', { name: 'inviteBtn' })).toBeEnabled()
-  })
-
-  it('ignores stale unfiltered responses when Stripe config enables a URL filter', async () => {
-    navigationState.pathname = '/admin/users'
-    mockSearchParams.set('subscription', 'past_due')
-    useConfigStore.setState({ stripeEnabled: false })
-    const unfilteredResolvers: Array<(response: Response) => void> = []
-    const filteredResolvers: Array<(response: Response) => void> = []
-    mockApiFetch.mockImplementation(
-      (url: string) =>
-        new Promise<Response>((resolve) => {
-          if (url === '/api/admin/stats') {
-            resolve(
-              jsonResponse({
-                users_active: 1,
-                subscriptions_active: 0,
-                users_total: 1,
-              })
-            )
-          } else if (url.includes('subscription=past_due')) {
-            filteredResolvers.push(resolve)
-          } else {
-            unfilteredResolvers.push(resolve)
-          }
-        })
-    )
-
-    render(<AdminUsersPage />)
-
-    await waitFor(() => expect(unfilteredResolvers.length).toBeGreaterThan(0))
-    act(() => useConfigStore.setState({ stripeEnabled: true }))
-    await waitFor(() => expect(filteredResolvers.length).toBeGreaterThan(0))
-
-    await act(async () => {
-      for (const resolve of filteredResolvers) {
-        resolve(
-          jsonResponse({
-            items: [
-              {
-                id: 3,
-                username: 'filtered',
-                email: 'filtered@example.com',
-                display_name: 'Filtered User',
-                role: 'user',
-                native_language: 'en',
-                is_active: true,
-                subscription_status: 'past_due',
-              },
-            ],
-            total: 1,
-            skip: 0,
-            limit: 10,
-          })
-        )
-      }
-    })
-    await waitFor(() =>
-      expect(screen.getAllByText('Filtered User').length).toBeGreaterThan(0)
-    )
-
-    await act(async () => {
-      for (const resolve of unfilteredResolvers) {
-        resolve(
-          jsonResponse({
-            items: [
-              {
-                id: 4,
-                username: 'stale',
-                email: 'stale@example.com',
-                display_name: 'Stale User',
-                role: 'user',
-                native_language: 'en',
-                is_active: true,
-                subscription_status: 'active',
-              },
-            ],
-            total: 1,
-            skip: 0,
-            limit: 10,
-          })
-        )
-      }
-    })
-
-    expect(screen.queryByText('Stale User')).toBeNull()
-    expect(screen.getAllByText('Filtered User').length).toBeGreaterThan(0)
   })
 })
