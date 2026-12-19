@@ -42,7 +42,7 @@ body:
     attributes:
       label: Environment
       options:
-        - Hosted service (openlingo.app)
+        - Hosted service (openlingo.info)
         - Self-hosted deployment
         - Local development
         - Other / unknown

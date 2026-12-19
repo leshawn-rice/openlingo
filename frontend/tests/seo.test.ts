@@ -93,7 +93,7 @@ describe('public SEO contract', () => {
   )
 
   it('excludes account pages and avoids fabricated sitemap freshness', async () => {
-    expect(String(rootMetadata.metadataBase)).toBe('https://openlingo.app/')
+    expect(String(rootMetadata.metadataBase)).toBe('https://openlingo.info/')
     expect(rootMetadata.robots).toEqual({ index: false, follow: true })
     expect(rootMetadata.alternates).toBeUndefined()
     expect(rootMetadata.openGraph).toBeUndefined()
@@ -150,7 +150,7 @@ describe('public SEO contract', () => {
         disallowed.some((prefix) => prefix && path.startsWith(prefix))
       ).toBe(false)
     }
-    expect(robots().sitemap).toBe('https://openlingo.app/sitemap.xml')
+    expect(robots().sitemap).toBe('https://openlingo.info/sitemap.xml')
     expect(disallowed).toContain('/api/')
     const files = readdirSync(app, {
       recursive: true,

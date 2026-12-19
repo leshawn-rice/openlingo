@@ -1,6 +1,10 @@
 import type { Metadata } from 'next'
 
-export const SITE_URL = 'https://openlingo.app'
+// Public origin of this installation. Inlined at `next build`, so set NEXT_PUBLIC_SITE_URL when
+// building the image (the publish workflows read the SITE_URL repository variable).
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || 'https://openlingo.info'
+).replace(/\/+$/, '')
 
 // AGPL-3.0 §13: users of this hosted, modified version must be offered its source.
 export const SOURCE_URL = 'https://github.com/leshawn-rice/openlingo'

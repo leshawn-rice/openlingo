@@ -66,6 +66,9 @@ third-party action is pinned to a full commit SHA (with the release tag as a com
 persist credentials, and shell steps read expression values through environment variables. Dependabot
 keeps the action pins current.
 
+The frontend image takes the build argument `NEXT_PUBLIC_SITE_URL`; the publish workflows pass the
+`SITE_URL` repository variable.
+
 `upstream-sync.yml` proposes upstream changes weekly as a pull request (or a conflict issue) and
 never merges into `main`. PR checks also run `scripts/fork-guard.py` and REUSE linting. The sync
 process and conflict rules are owned by `UPSTREAM_SYNC.md`.

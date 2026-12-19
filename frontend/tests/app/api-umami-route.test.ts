@@ -21,7 +21,7 @@ const pageview = (url: string) => ({
 
 function send(body: unknown, endpoint = 'send') {
   return POST(
-    new Request('https://openlingo.app/umami/api/send', {
+    new Request('https://openlingo.info/umami/api/send', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -67,7 +67,7 @@ describe('anonymous browser collection boundary', () => {
         type: 'event',
         payload: {
           website,
-          hostname: 'openlingo.app',
+          hostname: 'openlingo.info',
           url: expected,
           title: expected,
           referrer: '',

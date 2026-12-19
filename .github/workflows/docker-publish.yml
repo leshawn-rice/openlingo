@@ -85,6 +85,9 @@ jobs:
           push: true
           provenance: false
           platforms: ${{ matrix.arch.platform }}
+          # Repository variable (Settings → Secrets and variables → Actions → Variables).
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
           tags: |
             ${{ needs.prepare.outputs[format('{0}-image', matrix.component.name)] }}:latest-${{ matrix.arch.suffix }}
             ${{ needs.prepare.outputs[format('{0}-image', matrix.component.name)] }}:${{ needs.prepare.outputs.short-sha }}-${{ matrix.arch.suffix }}

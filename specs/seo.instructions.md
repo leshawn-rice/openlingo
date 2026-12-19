@@ -7,7 +7,9 @@ applyTo: "frontend/src/app/**, frontend/src/lib/seo.ts, frontend/src/middleware.
 
 ## Scope and ownership
 
-OpenLingo's public production origin is `https://openlingo.app`. Technical SEO uses the native
+OpenLingo's public production origin is `SITE_URL` in `frontend/src/lib/seo.ts`, read from
+`NEXT_PUBLIC_SITE_URL` at build time (default `https://openlingo.info`, the production domain). The examples
+below use the default. Technical SEO uses the native
 Next.js 16 App Router Metadata API and metadata routes. Metadata must remain consistent with visible
 content and preserve authentication and privacy boundaries. `public-site.instructions.md` owns
 public content and navigation; `umami.instructions.md` owns measurements.
@@ -30,9 +32,9 @@ describes maintainer checks and Search Console procedures, not evidence of deplo
 
 The only indexable HTML pages and sitemap entries are:
 
-- `https://openlingo.app/`: the product landing.
-- `https://openlingo.app/privacy`: the privacy policy.
-- `https://openlingo.app/terms`: the terms of service.
+- `https://openlingo.info/`: the product landing.
+- `https://openlingo.info/privacy`: the privacy policy.
+- `https://openlingo.info/terms`: the terms of service.
 
 These pages explicitly emit `index, follow`. The root defaults to `noindex, follow`, with no shared
 canonical or landing-specific social metadata for other pages. Indexability is opt-in, including
@@ -211,10 +213,10 @@ The deployment maintainer must complete production build and deployed checks:
 
 ### Google Search Console
 
-1. **Verify the domain.** Add the Domain property `openlingo.app` in Search Console. Publish the exact
+1. **Verify the domain.** Add the Domain property `openlingo.info` in Search Console. Publish the exact
    DNS TXT record supplied by Google at the DNS provider, then verify. Keep the record after
    verification. Domain verification needs no tracking script or fabricated verification token.
-2. **Submit the sitemap.** In Sitemaps, submit `https://openlingo.app/sitemap.xml`. Review fetch and
+2. **Submit the sitemap.** In Sitemaps, submit `https://openlingo.info/sitemap.xml`. Review fetch and
    parsing status and the discovered canonical URLs after deployment.
 3. **Inspect URLs.** Inspect `/`, `/privacy`, and `/terms`. Use Test Live URL and inspect the rendered
    HTML, crawl availability, robots rules, and canonical. Compare the user-declared and Google-selected

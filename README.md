@@ -135,6 +135,12 @@ Choose **[Docker Compose](#option-a--git-clone--docker-compose)** for a command-
 
 **Before deploying with Compose or Portainer:**
 
+- Set your domain. Public pages (canonical URLs, sitemap, robots) use `NEXT_PUBLIC_SITE_URL`, which is
+  baked into the frontend image at build time: set the `SITE_URL` repository variable before the
+  image workflows run (Settings → Secrets and variables → Actions → Variables), or pass
+  `--build-arg NEXT_PUBLIC_SITE_URL=https://your.domain` when building yourself. Without it, the
+  default `https://openlingo.info` is used. Also set `APP_BASE_URL`, `CORS_ORIGINS`, and
+  `SMTP_FROM` to your domain.
 - Review `ALLOW_REGISTRATION`. Registration never grants administrator access; after the stack is
   up, create the first administrator from the server (the password is prompted, never passed as
   an argument):

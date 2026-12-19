@@ -44,7 +44,7 @@ This list renders on the server independently of avatar readiness.
 A short hero line links to `#modalities`, whose two cards precede the FAQ:
 
 - OpenLingo Cloud describes managed hosting, updates and AI/voice within plan limits. Its link goes
-  explicitly to `https://openlingo.app/login`, independently of the current instance's registration
+  explicitly to `https://openlingo.info/login`, independently of the current instance's registration
   or session state.
 - Self-hosting identifies AGPL-3.0 software, operator-owned maintenance, and infrastructure/provider
   costs. Its installation link goes to `SOURCE_URL#quick-start` (`frontend/src/lib/seo.ts`).

@@ -15,7 +15,7 @@ The frontend serves two public HTML documents per interface language:
 - `/app/legal/{locale}/terms` — terms of service.
 - `/app/legal/{locale}/privacy` — privacy policy.
 
-For example, `https://openlingo.app/app/legal/es/privacy` always serves the Spanish privacy
+For example, `https://openlingo.info/app/legal/es/privacy` always serves the Spanish privacy
 policy. The app chooses its **interface language**, independently of the learner's native
 or study language, and uses English when its interface language is unavailable. Use the
 exact identifiers in `SUPPORTED_LOCALES` (`frontend/src/lib/locales.ts`), including `zh-Hans`

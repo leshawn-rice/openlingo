@@ -17,7 +17,7 @@ Keep these sections in this order:
 
 1. **Title, badges, and logo** — project identity and current version/runtime badges.
 2. **Overview** — deployment modes, core learning flow, and major user-facing capabilities.
-3. **Hosted service** — link to `openlingo.app` and distinction from AGPL self-hosting.
+3. **Hosted service** — link to `openlingo.info` and distinction from AGPL self-hosting.
 4. **For businesses** — deployment and commercial-licence options.
 5. **Architecture** — brief system boundary with links to authoritative specs.
 6. **Repository** — top-level directory tree.

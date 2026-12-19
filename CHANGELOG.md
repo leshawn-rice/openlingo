@@ -15,7 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Changed
 
-- Rename the project from FreeLingo to OpenLingo across the interface, emails, translations, documentation, container and image names, and default identifiers (development database name, keychain service, browser storage keys). Default domains in configuration and documentation use `openlingo.app`.
+- Rename the project from FreeLingo to OpenLingo across the interface, emails, translations, documentation, container and image names, and default identifiers (development database name, keychain service, browser storage keys). 
+- Rewrite the Terms of Service and Privacy Policy, in all 20 interface languages, for a free community instance: no payments, operator-configured AI providers, and optional cookie-free analytics. Operator details are `[OPERATOR NAME]`, `[CONTACT EMAIL]`, `[JURISDICTION]`, and `[AI PROVIDERS]` placeholders to fill in before going public.
+- The default public domain is `openlingo.info`. The frontend image reads it at build time from `NEXT_PUBLIC_SITE_URL` (the `SITE_URL` repository variable in the publish workflows).
+- Replace the FreeLingo wordmark in the banner and social preview images with OpenLingo, and recolor the Lingu mascot and brand accents from green to sky blue in every logo, icon, and the 3D model.
 - Every feature is available to every account. Only per-user conversation and token limits, rate limits, and maintenance mode restrict usage.
 - Onboarding now has two steps and goes straight to the dashboard.
 - Landing and footer source-code links point to this fork's repository, so a hosted instance offers its own source as AGPL-3.0 §13 requires.
