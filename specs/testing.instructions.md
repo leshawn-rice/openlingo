@@ -21,7 +21,7 @@ Backend tests live in `backend/tests/` and use:
 - an in-memory SQLite database with fresh schema state per test;
 - dependency overrides and `httpx.AsyncClient` with ASGI transport for API tests;
 - an in-memory Redis-compatible mock rather than a Redis server;
-- mocked provider adapters or SDK clients so no test contacts LLM, TTS, STT, email, or Stripe networks;
+- mocked provider adapters or SDK clients so no test contacts LLM, TTS, STT, or email networks;
 - async auto mode from pytest configuration;
 - targeted data-integrity tests for curriculum/resource cross-references.
 

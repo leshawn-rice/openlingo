@@ -6,17 +6,12 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
-from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.analytics import enqueue_analytics
 from app.core.database import get_db
-from app.core.deps import (
-    check_subscription_or_freemium_access,
-    get_current_user,
-    get_redis,
-)
+from app.core.deps import get_current_user
 from app.core.limiter import limiter
 from app.models.lesson import Exercise, Lesson
 from app.models.study_plan import StudyPlan
@@ -497,14 +492,11 @@ async def complete_lesson(
     request: Request,
     lesson_id: int,
     current_user: User = Depends(get_current_user),
-    redis: Redis = Depends(get_redis),
     db: AsyncSession = Depends(get_db),
 ):
     lesson = await _get_lesson_for_user(lesson_id, current_user.id, db, for_update=True)
 
     already_completed = lesson.is_completed
-    if not already_completed:
-        await check_subscription_or_freemium_access("lessons", redis, current_user)
 
     # A historical completion keeps its timestamp; newly claimed milestones use
     # this request's UTC day rather than backdating rewards to that old timestamp.
@@ -578,12 +570,6 @@ async def complete_lesson(
             user_agent=request.headers.get("user-agent", ""),
         )
     await db.refresh(lesson)
-
-    # Record freemium lesson usage only after the database transaction succeeds.
-    from app.services.freemium_service import maybe_record_freemium_usage
-
-    if not already_completed:
-        await maybe_record_freemium_usage(current_user, "lessons")
 
     return lesson
 

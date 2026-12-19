@@ -56,7 +56,6 @@ vi.mock('@/components/ui/page-loading', () => ({
 }))
 
 import SettingsPage from '@/app/(app)/settings/account/page'
-import PlanSettingsPage from '@/app/(app)/settings/plan/page'
 import AdminUsersPage from '@/app/(app)/admin/users/page'
 import { useAuthStore, type User } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
@@ -66,7 +65,6 @@ const user: User = {
   username: 'learner',
   displayName: 'Learner',
   role: 'user',
-  subscription_status: 'none',
   conversation_max_duration: 900,
   conversation_inactivity_timeout: 60,
 }
@@ -78,7 +76,6 @@ const listedUser = {
   role: 'user',
   native_language: 'en',
   is_active: true,
-  subscription_status: 'active',
 }
 
 function response(detail: string, status: number) {
@@ -98,7 +95,7 @@ beforeEach(() => {
   push.mockReset()
   useAuthStore.getState().startSession('original-token')
   useAuthStore.getState().setUser(user)
-  useConfigStore.setState({ stripeEnabled: true, loaded: true })
+  useConfigStore.setState({ loaded: true })
   Object.defineProperty(window, 'location', {
     configurable: true,
     value: { assign: vi.fn(), search: '' },
@@ -112,9 +109,7 @@ function openSettingsDeletion() {
 }
 
 const rejections = [
-  [409, 'subscription_cancellation_required', 'cancellationRequired'],
-  [409, 'billing_checkout_pending', 'checkoutPending'],
-  [503, 'billing_verification_unavailable', 'verificationUnavailable'],
+  [409, 'conflict', 'failed'],
   [500, 'private provider error', 'failed'],
 ] as const
 
@@ -161,250 +156,10 @@ describe('settings account deletion', () => {
       expect(
         dialog.getByRole('button', { name: 'deleteAccountConfirm' })
       ).toBeEnabled()
-      if (key === 'cancellationRequired') {
-        expect(
-          dialog.getByRole('button', { name: 'manageSubscription' })
-        ).toBeEnabled()
-      }
     }
   )
 
-  it.each([
-    'active',
-    'trialing',
-    'past_due',
-    'unpaid',
-    'paused',
-    'incomplete',
-  ] as const)(
-    'warns before sending a request for an uncancelled %s subscription',
-    (subscription_status) => {
-      useAuthStore.getState().setUser({ ...user, subscription_status })
-      render(<SettingsPage />)
-      const dialog = openSettingsDeletion()
-      expect(dialog.getByRole('alert')).toHaveTextContent(
-        'cancellationRequired'
-      )
-      expect(
-        dialog.getByRole('button', { name: 'manageSubscription' })
-      ).toBeEnabled()
-      expect(apiFetch).not.toHaveBeenCalled()
-    }
-  )
-
-  it.each(['none', 'incomplete', 'canceled'] as const)(
-    'opens the portal after a deletion denial despite a stale %s profile offering checkout',
-    async (subscription_status) => {
-      useAuthStore.getState().setUser({ ...user, subscription_status })
-      apiFetch
-        .mockResolvedValueOnce(
-          response('subscription_cancellation_required', 409)
-        )
-        .mockResolvedValueOnce(
-          new Response(
-            JSON.stringify({ url: 'https://billing.stripe.com/session/manage' })
-          )
-        )
-      const planPage = render(<PlanSettingsPage />)
-      expect(screen.getByRole('button', { name: 'planMonthly' })).toBeEnabled()
-      expect(
-        screen.queryByRole('button', { name: 'manage' })
-      ).not.toBeInTheDocument()
-      planPage.unmount()
-      render(<SettingsPage />)
-      const dialog = openSettingsDeletion()
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-      )
-      await waitFor(() =>
-        expect(dialog.getByRole('alert')).toHaveTextContent(
-          'cancellationRequired'
-        )
-      )
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'manageSubscription' })
-      )
-      await waitFor(() =>
-        expect(window.location.assign).toHaveBeenCalledExactlyOnceWith(
-          'https://billing.stripe.com/session/manage'
-        )
-      )
-      expect(apiFetch.mock.calls.map(([url]) => url)).toEqual([
-        '/api/auth/me',
-        '/api/billing/portal',
-      ])
-      expect(apiFetch.mock.calls[1][1]).toMatchObject({ method: 'POST' })
-      expect(useAuthStore.getState().user?.subscription_status).toBe(
-        subscription_status
-      )
-      expect(useAuthStore.getState().accessToken).toBe('original-token')
-      expect(push).not.toHaveBeenCalled()
-    }
-  )
-
-  it('opens the portal from the informative warning without trying deletion', async () => {
-    useAuthStore.getState().setUser({ ...user, subscription_status: 'active' })
-    apiFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ url: 'https://billing.stripe.com/session/manage' })
-      )
-    )
-    render(<SettingsPage />)
-    const dialog = openSettingsDeletion()
-    expect(
-      dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-    ).toBeEnabled()
-    fireEvent.click(dialog.getByRole('button', { name: 'manageSubscription' }))
-    await waitFor(() => expect(window.location.assign).toHaveBeenCalledOnce())
-    expect(apiFetch.mock.calls.map(([url]) => url)).toEqual([
-      '/api/billing/portal',
-    ])
-  })
-
-  it('keeps the profile warning advisory when the backend permits deletion', async () => {
-    useAuthStore.getState().setUser({ ...user, subscription_status: 'active' })
-    apiFetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
-    render(<SettingsPage />)
-    const dialog = openSettingsDeletion()
-    expect(dialog.getByRole('alert')).toHaveTextContent('cancellationRequired')
-    fireEvent.click(
-      dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-    )
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith('/login'))
-    expect(apiFetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me'])
-    expect(useAuthStore.getState().accessToken).toBeNull()
-  })
-
-  it('clears a previous portal error when reopening the deletion dialog', async () => {
-    useAuthStore.getState().setUser({ ...user, subscription_status: 'active' })
-    apiFetch.mockResolvedValueOnce(response('private error', 503))
-    render(<SettingsPage />)
-    const dialog = openSettingsDeletion()
-    fireEvent.click(dialog.getByRole('button', { name: 'manageSubscription' }))
-    await waitFor(() =>
-      expect(dialog.getByRole('alert')).toHaveTextContent('portalError')
-    )
-    fireEvent.click(dialog.getByRole('button', { name: 'cancel' }))
-    const reopened = openSettingsDeletion()
-    expect(reopened.getByRole('alert')).toHaveTextContent(
-      'cancellationRequired'
-    )
-    expect(reopened.queryByText('portalError')).not.toBeInTheDocument()
-  })
-
-  it.each(['http', 'network'] as const)(
-    'retains the cancellation warning and permits a portal retry after %s failure',
-    async (failure) => {
-      apiFetch.mockResolvedValueOnce(
-        response('subscription_cancellation_required', 409)
-      )
-      if (failure === 'http')
-        apiFetch.mockResolvedValueOnce(response('private error', 503))
-      else apiFetch.mockRejectedValueOnce(new Error('private error'))
-      render(<SettingsPage />)
-      const dialog = openSettingsDeletion()
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-      )
-      await waitFor(() =>
-        expect(dialog.getByRole('alert')).toHaveTextContent(
-          'cancellationRequired'
-        )
-      )
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'manageSubscription' })
-      )
-      await waitFor(() =>
-        expect(dialog.getByRole('alert')).toHaveTextContent('portalError')
-      )
-      expect(dialog.getByRole('alert')).toHaveTextContent(
-        'cancellationRequired'
-      )
-      expect(dialog.getByRole('alert')).not.toHaveTextContent('private error')
-      expect(useAuthStore.getState().accessToken).toBe('original-token')
-      expect(window.location.assign).not.toHaveBeenCalled()
-      const portal = deferred<Response>()
-      apiFetch.mockReturnValueOnce(portal.promise)
-      const manage = dialog.getByRole('button', { name: 'manageSubscription' })
-      fireEvent.click(manage)
-      fireEvent.click(manage)
-      expect(manage).toBeDisabled()
-      expect(
-        dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-      ).toBeDisabled()
-      expect(dialog.getByRole('button', { name: 'cancel' })).toBeDisabled()
-      expect(dialog.queryByText('portalError')).not.toBeInTheDocument()
-      act(() => useAuthStore.getState().setTokens('rotated-token'))
-      await act(async () =>
-        portal.resolve(
-          new Response(
-            JSON.stringify({
-              url: 'https://billing.stripe.com/session/retry',
-            })
-          )
-        )
-      )
-      expect(window.location.assign).toHaveBeenCalledExactlyOnceWith(
-        'https://billing.stripe.com/session/retry'
-      )
-      expect(apiFetch).toHaveBeenCalledTimes(3)
-    }
-  )
-
-  it.each(['session', 'unmount', 'body'] as const)(
-    'ignores late portal navigation after %s invalidation',
-    async (invalidation) => {
-      apiFetch.mockResolvedValueOnce(
-        response('subscription_cancellation_required', 409)
-      )
-      const view = render(<SettingsPage />)
-      const dialog = openSettingsDeletion()
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'deleteAccountConfirm' })
-      )
-      await waitFor(() =>
-        expect(dialog.getByRole('alert')).toHaveTextContent(
-          'cancellationRequired'
-        )
-      )
-      const portal = deferred<Response>()
-      const body = deferred<{ url: string }>()
-      const json = vi.fn(() => body.promise)
-      if (invalidation === 'body')
-        apiFetch.mockResolvedValueOnce({ ok: true, json })
-      else apiFetch.mockReturnValueOnce(portal.promise)
-      fireEvent.click(
-        dialog.getByRole('button', { name: 'manageSubscription' })
-      )
-      if (invalidation === 'body')
-        await waitFor(() => expect(json).toHaveBeenCalledOnce())
-      const signal = apiFetch.mock.lastCall![1].signal
-      if (invalidation === 'unmount') view.unmount()
-      else
-        act(() => {
-          useAuthStore.getState().startSession('replacement-token')
-          useAuthStore.getState().setUser({ ...user, id: 3 })
-        })
-      expect(signal.aborted).toBe(true)
-      await act(async () => {
-        const destination = {
-          url: 'https://billing.stripe.com/session/obsolete',
-        }
-        if (invalidation === 'body') body.resolve(destination)
-        else portal.resolve(new Response(JSON.stringify(destination)))
-      })
-      expect(window.location.assign).not.toHaveBeenCalled()
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      expect(screen.queryByText('portalError')).not.toBeInTheDocument()
-    }
-  )
-
-  it('allows server-verified deletion with scheduled cancellation and logs out only on success', async () => {
-    useAuthStore.getState().setUser({
-      ...user,
-      subscription_status: 'active',
-      cancel_at_period_end: true,
-    })
+  it('allows server-verified deletion and logs out only on success', async () => {
     const pending = deferred<Response>()
     apiFetch.mockReturnValueOnce(pending.promise)
     render(<SettingsPage />)
@@ -468,29 +223,6 @@ describe('settings account deletion', () => {
       expect(push).not.toHaveBeenCalled()
     }
   )
-
-  it('ignores delayed error body decoding after session replacement', async () => {
-    const body = deferred<{ detail: string }>()
-    const json = vi.fn(() => body.promise)
-    apiFetch.mockResolvedValueOnce({ ok: false, status: 409, json })
-    render(<SettingsPage />)
-    fireEvent.click(
-      openSettingsDeletion().getByRole('button', {
-        name: 'deleteAccountConfirm',
-      })
-    )
-    await waitFor(() => expect(json).toHaveBeenCalled())
-    act(() => {
-      useAuthStore.getState().startSession('replacement-token')
-      useAuthStore.getState().setUser({ ...user, id: 3 })
-    })
-    await act(async () =>
-      body.resolve({ detail: 'subscription_cancellation_required' })
-    )
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(openSettingsDeletion().queryByRole('alert')).not.toBeInTheDocument()
-    expect(push).not.toHaveBeenCalled()
-  })
 })
 
 describe('admin account deletion', () => {
@@ -504,7 +236,6 @@ describe('admin account deletion', () => {
         return Promise.resolve(
           Response.json({
             users_active: 1,
-            subscriptions_active: 0,
             users_total: 1,
           })
         )

@@ -1,5 +1,4 @@
 import { apiFetch } from '@/lib/api'
-import { getFreemiumAccessFailure } from '@/lib/freemium-access'
 import { useAuthStore } from '@/store/auth'
 
 export interface PendingPractice {
@@ -94,8 +93,6 @@ export interface PracticeSession {
 interface PracticeContext {
   study_plan_id: number | null
   target_language: string
-  quota: { remaining: number; limit: number }
-  limited: boolean
   total: number
 }
 
@@ -142,11 +139,6 @@ export async function practiceRequest<T>(
   })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    const access = getFreemiumAccessFailure(
-      response.status,
-      body,
-      'grammar_practice'
-    )
     const detail = body?.detail
     const retry = response.headers.get('Retry-After')
     const seconds = retry
@@ -156,15 +148,11 @@ export async function practiceRequest<T>(
       : 0
     throw new PracticeRequestError(
       response.status,
-      access === 'exhausted'
-        ? 'freemium_exhausted'
-        : access === 'unavailable'
-          ? 'freemium_unavailable'
-          : typeof detail === 'string'
-            ? detail
-            : typeof detail?.code === 'string'
-              ? detail.code
-              : 'unavailable',
+      typeof detail === 'string'
+        ? detail
+        : typeof detail?.code === 'string'
+          ? detail.code
+          : 'unavailable',
       Number.isFinite(seconds) ? seconds : 0,
       typeof detail?.session_id === 'string' ? detail.session_id : undefined
     )

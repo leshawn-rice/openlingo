@@ -11,9 +11,8 @@ from app.core.app_logger import get_logger
 from app.core.database import get_db
 from app.core.deps import (
     get_active_study_plan_optional,
+    get_current_user,
     require_not_maintenance,
-    require_subscription_or_freemium,
-    require_subscription_or_freemium_readonly,
 )
 from app.core.limiter import limiter
 from app.models.chat_history import ChatHistory
@@ -121,7 +120,7 @@ async def _resolve_chat_context(
 async def list_conversations(
     request: Request,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     # Filter conversations by the active language (not study plan)
@@ -146,7 +145,7 @@ async def create_conversation(
     request: Request,
     data: ConversationCreate,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     plan = await get_active_study_plan_optional(current_user, db)
@@ -172,7 +171,7 @@ async def delete_conversation(
     request: Request,
     conversation_id: int,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     conv = await db.get(Conversation, conversation_id)
@@ -194,7 +193,7 @@ async def get_conversation_messages(
     request: Request,
     conversation_id: int,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     conv = await db.get(Conversation, conversation_id)
@@ -230,7 +229,7 @@ async def chat(
     request: Request,
     request_data: ChatRequest,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     if current_user.monthly_tokens_limit > 0:
@@ -469,11 +468,6 @@ async def chat(
 
             yield f"data: {json.dumps({'done': True})}\n\n"
 
-            # Record freemium chat usage (best-effort)
-            from app.services.freemium_service import maybe_record_freemium_usage
-
-            await maybe_record_freemium_usage(current_user, "chat")
-
         except LLMTimeoutError:
             logger.warning(
                 "LLM timeout for user %s conversation %s",
@@ -526,7 +520,7 @@ async def chat(
 async def get_history(
     request: Request,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("chat")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     # Filter history by active language (not study plan)

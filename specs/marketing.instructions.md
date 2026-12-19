@@ -24,7 +24,7 @@ Previewing or translating never sends mail.
 The audience counter shows accounts with `users.marketing_email_opt_in = true` over all registered
 accounts. Preparing the send dialog freezes the content, recipient addresses, and native languages.
 The boolean is the sole audience filter. Neither account verification nor the origin or date of
-the preference limits membership. An unknown native-language value uses English. No subscription,
+the preference limits membership. An unknown native-language value uses English. No
 study plan, or active study language is required.
 
 Opening the dialog does not start delivery. Each nonempty native-language batch displays its

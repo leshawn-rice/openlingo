@@ -8,7 +8,6 @@ import {
   ChartColumn,
   Check,
   Clipboard,
-  CreditCard,
   FilterX,
   LinkIcon,
   Loader2,
@@ -40,7 +39,6 @@ import {
   SUPPORTED_TARGET_LANGUAGES,
 } from '@/lib/target-languages'
 import { useAuthStore } from '@/store/auth'
-import { useConfigStore } from '@/store/config'
 import { useLanguageStore } from '@/store/language'
 
 interface AdminUserItem {
@@ -51,35 +49,13 @@ interface AdminUserItem {
   role: string
   native_language: string
   is_active: boolean
-  subscription_status: string
 }
 
 const PAGE_SIZE = 10
 
 interface UserMetrics {
   users_active: number
-  subscriptions_active: number
   users_total: number
-}
-
-function statusBadgeClass(status: string) {
-  switch (status) {
-    case 'active':
-      return 'border-green-500/40 text-green-400'
-    case 'trialing':
-      return 'border-blue-500/40 text-blue-400'
-    case 'past_due':
-    case 'unpaid':
-    case 'paused':
-      return 'border-yellow-500/40 text-yellow-400'
-    case 'incomplete':
-    case 'incomplete_expired':
-      return 'border-orange-500/40 text-orange-400'
-    case 'canceled':
-      return 'border-fl-border text-fl-muted-2'
-    default:
-      return 'border-fl-border text-fl-muted-3'
-  }
 }
 
 export default function AdminUsersPage() {
@@ -87,7 +63,6 @@ export default function AdminUsersPage() {
   const t = useTranslations('admin')
   const tCommon = useTranslations('common')
   const tRegister = useTranslations('auth.register')
-  const tBilling = useTranslations('billing')
   const tLang = useTranslations('languages')
   const tTarget = useTranslations('targetLanguages')
   const tDeletion = useTranslations('accountDeletion')
@@ -104,23 +79,6 @@ export default function AdminUsersPage() {
   const [searchTerm, setSearchTerm] = useState(
     () => searchParams.get('q') ?? ''
   )
-  const [subscriptionFilter, setSubscriptionFilter] = useState(() => {
-    const subscription = searchParams.get('subscription')
-    return subscription &&
-      [
-        'none',
-        'trialing',
-        'active',
-        'past_due',
-        'canceled',
-        'incomplete',
-        'incomplete_expired',
-        'unpaid',
-        'paused',
-      ].includes(subscription)
-      ? subscription
-      : ''
-  })
   const [roleFilter, setRoleFilter] = useState(() => {
     const role = searchParams.get('role')
     return role === 'user' || role === 'admin' ? role : ''
@@ -162,7 +120,6 @@ export default function AdminUsersPage() {
   const currentUserId = useAuthStore((s) => s.user?.id)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const sessionVersion = useAuthStore((s) => s.sessionVersion)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
   const availableLanguageCodes = useLanguageStore(
     (s) => s.availableLanguageCodes
   )
@@ -262,34 +219,8 @@ export default function AdminUsersPage() {
     [t]
   )
 
-  const subscriptionOptions = useMemo(
-    () =>
-      [
-        { value: 'none', label: tBilling('statusNone') },
-        { value: 'active', label: tBilling('statusActive') },
-        { value: 'trialing', label: tBilling('statusTrialing') },
-        { value: 'past_due', label: tBilling('statusPastDue') },
-        { value: 'unpaid', label: tBilling('statusUnpaid') },
-        { value: 'paused', label: tBilling('statusPaused') },
-        { value: 'incomplete', label: tBilling('statusIncomplete') },
-        {
-          value: 'incomplete_expired',
-          label: tBilling('statusIncompleteExpired'),
-        },
-        { value: 'canceled', label: tBilling('statusCanceled') },
-      ].sort((a, b) => a.label.localeCompare(b.label)),
-    [tBilling]
-  )
-  const activeSubscriptionFilter = stripeEnabled ? subscriptionFilter : ''
-
   const loadUsers = useCallback(
-    async (
-      pageIndex: number,
-      query: string,
-      subscription: string,
-      role: string,
-      active: string
-    ) => {
+    async (pageIndex: number, query: string, role: string, active: string) => {
       const requestId = ++loadRequestId.current
       setListState((state) => (state === 'initial' ? 'initial' : 'loading'))
       setError('')
@@ -299,7 +230,6 @@ export default function AdminUsersPage() {
           limit: String(PAGE_SIZE),
         })
         if (query.trim()) params.set('q', query.trim())
-        if (subscription) params.set('subscription', subscription)
         if (role) params.set('role', role)
         if (active) params.set('is_active', active)
         const res = await apiFetch(`/api/admin/users?${params.toString()}`)
@@ -328,28 +258,16 @@ export default function AdminUsersPage() {
   )
 
   useEffect(() => {
-    loadUsers(
-      page,
-      searchTerm,
-      activeSubscriptionFilter,
-      roleFilter,
-      activeFilter
-    )
+    loadUsers(page, searchTerm, roleFilter, activeFilter)
   }, [loadUsers, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (page !== 0) {
       setPage(0)
     } else {
-      loadUsers(
-        0,
-        searchTerm,
-        activeSubscriptionFilter,
-        roleFilter,
-        activeFilter
-      )
+      loadUsers(0, searchTerm, roleFilter, activeFilter)
     }
-  }, [activeSubscriptionFilter, roleFilter, activeFilter]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [roleFilter, activeFilter]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleSearch() {
     const term = searchInput
@@ -357,20 +275,19 @@ export default function AdminUsersPage() {
     if (page !== 0) {
       setPage(0)
     } else {
-      loadUsers(0, term, activeSubscriptionFilter, roleFilter, activeFilter)
+      loadUsers(0, term, roleFilter, activeFilter)
     }
   }
 
   function clearFilters() {
     setSearchInput('')
     setSearchTerm('')
-    setSubscriptionFilter('')
     setRoleFilter('')
     setActiveFilter('')
     if (page !== 0) {
       setPage(0)
     } else {
-      loadUsers(0, '', '', '', '')
+      loadUsers(0, '', '', '')
     }
   }
 
@@ -407,13 +324,7 @@ export default function AdminUsersPage() {
         submissionUnconfirmed = true
         setCreateUnconfirmed(true)
         setCreateError(tCommon('submissionUnknown'))
-        void loadUsers(
-          page,
-          searchTerm,
-          activeSubscriptionFilter,
-          roleFilter,
-          activeFilter
-        )
+        void loadUsers(page, searchTerm, roleFilter, activeFilter)
         throw error
       }
       if (!res.ok) {
@@ -421,13 +332,7 @@ export default function AdminUsersPage() {
           submissionUnconfirmed = true
           setCreateUnconfirmed(true)
           setCreateError(tCommon('submissionUnknown'))
-          void loadUsers(
-            page,
-            searchTerm,
-            activeSubscriptionFilter,
-            roleFilter,
-            activeFilter
-          )
+          void loadUsers(page, searchTerm, roleFilter, activeFilter)
           return
         }
         const data = await res.json().catch(() => ({}))
@@ -450,13 +355,7 @@ export default function AdminUsersPage() {
         target_language: DEFAULT_TARGET_LANGUAGE,
         role: 'user',
       })
-      void loadUsers(
-        page,
-        searchTerm,
-        activeSubscriptionFilter,
-        roleFilter,
-        activeFilter
-      )
+      void loadUsers(page, searchTerm, roleFilter, activeFilter)
     } catch (err) {
       const knownErrors = [tRegister('usernameTaken'), tRegister('emailTaken')]
       const message = submissionUnconfirmed
@@ -488,13 +387,7 @@ export default function AdminUsersPage() {
         )
       )
       refreshMetrics()
-      void loadUsers(
-        page,
-        searchTerm,
-        activeSubscriptionFilter,
-        roleFilter,
-        activeFilter
-      )
+      void loadUsers(page, searchTerm, roleFilter, activeFilter)
     } catch {
       setActivePending(null)
       setError(t('updateUserError'))
@@ -521,19 +414,7 @@ export default function AdminUsersPage() {
       })
       if (!isCurrent()) return
       if (!res.ok) {
-        const data = await res.json().catch(() => null)
-        if (!isCurrent()) return
-        setDeleteError(
-          res.status === 409 &&
-            data?.detail === 'subscription_cancellation_required'
-            ? 'cancellationRequired'
-            : res.status === 409 && data?.detail === 'billing_checkout_pending'
-              ? 'checkoutPending'
-              : res.status === 503 &&
-                  data?.detail === 'billing_verification_unavailable'
-                ? 'verificationUnavailable'
-                : 'failed'
-        )
+        setDeleteError('failed')
         return
       }
       setDeletePending(null)
@@ -544,13 +425,7 @@ export default function AdminUsersPage() {
       if (targetPage !== page) {
         setPage(targetPage)
       } else {
-        await loadUsers(
-          targetPage,
-          searchTerm,
-          activeSubscriptionFilter,
-          roleFilter,
-          activeFilter
-        )
+        await loadUsers(targetPage, searchTerm, roleFilter, activeFilter)
       }
     } catch {
       if (isCurrent()) setDeleteError('failed')
@@ -590,12 +465,7 @@ export default function AdminUsersPage() {
   const inputCls =
     'w-full bg-fl-bg border border-fl-border px-4 py-3 font-mono text-xs text-fl-fg placeholder:text-fl-muted-4 focus:outline-none focus:border-fl-border-2 transition-colors'
 
-  const hasFilters =
-    searchTerm ||
-    activeSubscriptionFilter ||
-    roleFilter ||
-    activeFilter ||
-    searchInput
+  const hasFilters = searchTerm || roleFilter || activeFilter || searchInput
 
   if (listState === 'initial') {
     return <PageLoading label={t('loading')} />
@@ -637,16 +507,11 @@ export default function AdminUsersPage() {
 
       {isAdmin && (
         <div className="space-y-2">
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2">
             <AdminMetric
               label={t('userMetricsActive')}
               value={metrics?.users_active ?? '—'}
               icon={UserCheck}
-            />
-            <AdminMetric
-              label={t('userMetricsSubscribed')}
-              value={metrics?.subscriptions_active ?? '—'}
-              icon={CreditCard}
             />
             <AdminMetric
               label={t('userMetricsTotal')}
@@ -716,11 +581,7 @@ export default function AdminUsersPage() {
         </div>
 
         <div
-          className={`border-fl-border grid gap-2 border-b px-5 py-3 ${
-            stripeEnabled
-              ? 'lg:grid-cols-[minmax(14rem,1fr)_auto_auto_auto_auto]'
-              : 'lg:grid-cols-[minmax(14rem,1fr)_auto_auto_auto]'
-          }`}
+          className={`border-fl-border grid gap-2 border-b px-5 py-3 ${'lg:grid-cols-[minmax(14rem,1fr)_auto_auto_auto]'}`}
         >
           <div className="flex min-w-0">
             <input
@@ -771,21 +632,6 @@ export default function AdminUsersPage() {
               </option>
             ))}
           </select>
-          {stripeEnabled && (
-            <select
-              value={subscriptionFilter}
-              onChange={(e) => setSubscriptionFilter(e.target.value)}
-              className="bg-fl-bg border-fl-border text-fl-fg focus:border-fl-border-2 appearance-none border px-4 py-2 font-mono text-xs transition-colors focus:outline-none"
-              aria-label={t('subscriptionFilter')}
-            >
-              <option value="">{t('allSubscriptions')}</option>
-              {subscriptionOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          )}
           <button
             type="button"
             onClick={clearFilters}
@@ -810,30 +656,25 @@ export default function AdminUsersPage() {
                 <thead>
                   <tr className="border-fl-border border-b">
                     <th
-                      className={`text-fl-label text-fl-muted-4 px-5 py-3 text-left font-mono tracking-widest uppercase ${stripeEnabled ? 'w-[25%]' : 'w-[30%]'}`}
+                      className={`text-fl-label text-fl-muted-4 w-[30%] px-5 py-3 text-left font-mono tracking-widest uppercase`}
                     >
                       {t('userColumn')}
                     </th>
                     <th
-                      className={`text-fl-label text-fl-muted-4 px-5 py-3 text-left font-mono tracking-widest uppercase ${stripeEnabled ? 'w-[25%]' : 'w-[30%]'}`}
+                      className={`text-fl-label text-fl-muted-4 w-[30%] px-5 py-3 text-left font-mono tracking-widest uppercase`}
                     >
                       {t('fieldEmail')}
                     </th>
                     <th
-                      className={`text-fl-label text-fl-muted-4 px-5 py-3 text-left font-mono tracking-widest uppercase ${stripeEnabled ? 'w-[12.5%]' : 'w-[15%]'}`}
+                      className={`text-fl-label text-fl-muted-4 w-[15%] px-5 py-3 text-left font-mono tracking-widest uppercase`}
                     >
                       {t('role')}
                     </th>
                     <th
-                      className={`text-fl-label text-fl-muted-4 px-5 py-3 text-left font-mono tracking-widest uppercase ${stripeEnabled ? 'w-[12.5%]' : 'w-[15%]'}`}
+                      className={`text-fl-label text-fl-muted-4 w-[15%] px-5 py-3 text-left font-mono tracking-widest uppercase`}
                     >
                       {t('status')}
                     </th>
-                    {stripeEnabled && (
-                      <th className="text-fl-label text-fl-muted-4 w-[15%] px-5 py-3 text-left font-mono tracking-widest uppercase">
-                        {t('fieldSubscription')}
-                      </th>
-                    )}
                     <th className="text-fl-label text-fl-muted-4 w-[10%] px-5 py-3 text-right font-mono tracking-widest uppercase">
                       {t('actions')}
                     </th>
@@ -882,15 +723,6 @@ export default function AdminUsersPage() {
                           {u.is_active ? t('active') : t('inactive')}
                         </span>
                       </td>
-                      {stripeEnabled && (
-                        <td className="px-5 py-4 align-middle">
-                          <span
-                            className={`text-fl-hint border px-2 py-0.5 font-mono tracking-widest uppercase ${statusBadgeClass(u.subscription_status)}`}
-                          >
-                            {subscriptionLabel(u.subscription_status, tBilling)}
-                          </span>
-                        </td>
-                      )}
                       <td className="px-5 py-4 align-middle">
                         <div className="flex justify-end gap-1">
                           <Link
@@ -1010,13 +842,6 @@ export default function AdminUsersPage() {
                       </span>{' '}
                       {u.email ? `/ ${u.email}` : ''} / {u.native_language}
                     </p>
-                    {stripeEnabled && (
-                      <span
-                        className={`text-fl-hint inline-flex border px-2 py-0.5 font-mono tracking-widest uppercase ${statusBadgeClass(u.subscription_status)}`}
-                      >
-                        {subscriptionLabel(u.subscription_status, tBilling)}
-                      </span>
-                    )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Link
@@ -1288,41 +1113,4 @@ export default function AdminUsersPage() {
       />
     </div>
   )
-}
-
-function subscriptionLabel(
-  status: string,
-  tBilling: (
-    key:
-      | 'statusActive'
-      | 'statusTrialing'
-      | 'statusPastDue'
-      | 'statusUnpaid'
-      | 'statusPaused'
-      | 'statusIncomplete'
-      | 'statusIncompleteExpired'
-      | 'statusCanceled'
-      | 'statusNone'
-  ) => string
-) {
-  switch (status) {
-    case 'active':
-      return tBilling('statusActive')
-    case 'trialing':
-      return tBilling('statusTrialing')
-    case 'past_due':
-      return tBilling('statusPastDue')
-    case 'unpaid':
-      return tBilling('statusUnpaid')
-    case 'paused':
-      return tBilling('statusPaused')
-    case 'incomplete':
-      return tBilling('statusIncomplete')
-    case 'incomplete_expired':
-      return tBilling('statusIncompleteExpired')
-    case 'canceled':
-      return tBilling('statusCanceled')
-    default:
-      return tBilling('statusNone')
-  }
 }

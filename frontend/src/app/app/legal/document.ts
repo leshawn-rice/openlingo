@@ -45,7 +45,7 @@ export function renderDocument(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>${text('pageTitle')} · FreeLingo</title>
+  <title>${text('pageTitle')} · OpenLingo</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -78,7 +78,7 @@ export function renderDocument(
 <body>
   <main>
     <header>
-      <strong>FreeLingo</strong>
+      <strong>OpenLingo</strong>
       <h1>${text('pageTitle')}</h1>
       <p>${text('updated')}</p>
     </header>

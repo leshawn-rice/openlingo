@@ -2,29 +2,16 @@
 
 import { useEffect, useRef, useState, useCallback, useId, useMemo } from 'react'
 import { useMicVAD } from '@ricky0123/vad-react'
-import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
-import { useAuthStore, isSubscribed, needsPaymentRecovery } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { resolveVadRedemptionMs } from '@/lib/conversation-vad'
 import { formatVoiceDuration } from '@/lib/voice-duration'
 import { onVoiceQuotaReset } from '@/lib/voice-quota'
-import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
-import { SubscriptionPlanButtons } from '@/components/billing/SubscriptionPlanButtons'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
 import { accessTokenExpiresSoon, apiFetch, requestAccessToken } from '@/lib/api'
-import {
-  getFreemiumAccessFailure,
-  useFreemiumAccessRecovery,
-} from '@/lib/freemium-access'
 import { resolveConfiguredTtsVoice } from '@/lib/tts-voice'
 import { float32ToWav, createAudioQueue, type AudioQueue } from '@/lib/audio'
 import { getLogger, silentLogger } from '@/lib/logger'
-import { mapUser } from '@/lib/mappers'
 import {
   buildConversationWsUrl,
   type WsMessage,
@@ -35,7 +22,6 @@ import {
 import StatusIndicator, { type ConvStatus } from './StatusIndicator'
 import TranscriptBubble from './TranscriptBubble'
 import SessionTimeoutBanner from './SessionTimeoutBanner'
-import FreeVoiceBalance from './FreeVoiceBalance'
 import MicButton from './MicButton'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 import { type QuotaStatus } from '@/types/api'
@@ -63,11 +49,7 @@ interface SessionOwner {
 function sessionEndMessageKey(message: SessionEndMessage | null) {
   if (message?.reason === 'inactivity') return 'sessionEndedInactive'
   if (message?.reason !== 'max_duration') return 'sessionEnded'
-  if (
-    message.limit === 'daily' ||
-    message.limit === 'weekly' ||
-    message.limit === 'freemium'
-  )
+  if (message.limit === 'daily' || message.limit === 'weekly')
     return 'sessionEndedBalance'
   return 'sessionEndedDuration'
 }
@@ -215,33 +197,6 @@ function QuotaPill({ quota }: { quota: QuotaStatus }) {
   )
 }
 
-function TrialPremiumCta() {
-  const t = useTranslations('billing')
-  const tConversation = useTranslations('conversation')
-  const user = useAuthStore((s) => s.user)
-
-  if (needsPaymentRecovery(user))
-    return <PaywallBanner feature="voice" compact />
-
-  return (
-    <div className="border-fl-border bg-fl-surface mb-4 border p-5 text-center">
-      <p className="text-fl-label text-fl-muted-2 mb-2 font-mono tracking-widest uppercase">
-        {tConversation('trialCtaLabel')}
-      </p>
-      <h2 className="text-fl-fg mb-2 font-mono text-base font-bold">
-        {tConversation('trialCtaTitle')}
-      </h2>
-      <p className="text-fl-muted-1 mb-5 font-mono text-sm leading-relaxed">
-        {tConversation('trialCtaDesc')}
-      </p>
-      <SubscriptionPlanButtons showPlanDetails />
-      <Link href="/plan" className="fl-btn-text mt-5 w-full">
-        {t('paywallSkip')}
-      </Link>
-    </div>
-  )
-}
-
 const ENABLE_CONVERSATION_AUDIO_DEBUG_LOGS = false
 const ENABLE_CONVERSATION_BARGE_IN = false
 const MIN_UTTERANCE_MS = 900
@@ -272,9 +227,6 @@ export default function ConversationMode({
   situationId,
   situationStudyPlanId,
   lessonTitle,
-  voiceTrialToken,
-  voiceTrialDurationSeconds,
-  trialMode,
   onSessionActiveChange,
   onClose,
 }: {
@@ -288,9 +240,6 @@ export default function ConversationMode({
   situationId?: string
   situationStudyPlanId?: number
   lessonTitle?: string
-  voiceTrialToken?: string
-  voiceTrialDurationSeconds?: number
-  trialMode?: boolean
   onSessionActiveChange?: (active: boolean) => void
   onClose?: () => void
 }) {
@@ -304,53 +253,10 @@ export default function ConversationMode({
   const accessToken = useAuthStore((s) => s.accessToken)
   const sessionVersion = useAuthStore((s) => s.sessionVersion)
   const user = useAuthStore((s) => s.user)
-  const setUser = useAuthStore((s) => s.setUser)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const hasFreemiumSnapshot = useFreemiumStore((s) => s.lastFetch > 0)
-  const { freemiumTrialActive } = useTrialStatus()
-  const { accessDenied, reportAccessDenied } =
-    useFreemiumAccessRecovery('voice')
-  const {
-    accessDenied: situationAccessDenied,
-    reportAccessDenied: reportSituationAccessDenied,
-  } = useFreemiumAccessRecovery('situations')
-
   // ─── UI State ────────────────────────────────────────────────────────────
   const [status, setStatus] = useState<ConvStatus>('loading')
   const [sessionActive, setSessionActive] = useState(false)
   const [sessionEnd, setSessionEnd] = useState<SessionEndMessage | null>(null)
-  const demoConsumed = user?.assessment_voice_trial_used === true
-  const [resultOwner, setResultOwner] = useState<SessionOwner | null>(null)
-  const regularAccessAvailable =
-    !accessDenied &&
-    (isSubscribed(user, stripeEnabled) ||
-      freemiumTrialActive ||
-      (!!freemiumStatus && freemiumStatus.voice_remaining_seconds > 0))
-  const demoAccessEnded =
-    trialMode && demoConsumed && !sessionActive && !regularAccessAvailable
-  const voiceAccessExhausted =
-    stripeEnabled &&
-    !sessionActive &&
-    !regularAccessAvailable &&
-    (accessDenied ||
-      (!!freemiumStatus &&
-        freemiumStatus.voice_remaining_seconds <= 0 &&
-        !(trialMode && !demoConsumed)))
-  const situationsExhausted =
-    situationId !== undefined &&
-    stripeEnabled &&
-    !sessionActive &&
-    (situationAccessDenied ||
-      (!isSubscribed(user, stripeEnabled) &&
-        !freemiumTrialActive &&
-        freemiumStatus?.situations_remaining !== undefined &&
-        freemiumStatus.situations_remaining <= 0))
-  const accessExhausted = voiceAccessExhausted || situationsExhausted
-  const hasCompletedResult =
-    status === 'ended' &&
-    resultOwner?.sessionVersion === sessionVersion &&
-    resultOwner?.userId === user?.id
   useEffect(() => {
     onSessionActiveChange?.(sessionActive)
   }, [onSessionActiveChange, sessionActive])
@@ -373,45 +279,6 @@ export default function ConversationMode({
     show: showMemoryToast,
   } = useTransientToast()
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
-  const freeVoice =
-    !isSubscribed(user, stripeEnabled) && !freemiumTrialActive
-      ? freemiumStatus
-      : null
-  const demoOffered =
-    !sessionActive &&
-    trialMode &&
-    !!voiceTrialToken &&
-    !demoConsumed &&
-    !accessDenied
-  let assessmentBanner: string | null = null
-  if (
-    demoOffered &&
-    regularAccessAvailable &&
-    (!freeVoice || hasFreemiumSnapshot)
-  )
-    assessmentBanner = t('demoSaved')
-  if (
-    demoOffered &&
-    hasFreemiumSnapshot &&
-    freeVoice?.voice_remaining_seconds === 0 &&
-    voiceTrialDurationSeconds !== undefined &&
-    quota?.daily_remaining_seconds !== undefined &&
-    quota.weekly_remaining_seconds !== undefined &&
-    (quota.sessions_unlimited ||
-      quota.sessions_this_week < quota.sessions_limit) &&
-    (quota.tokens_unlimited ||
-      (quota.tokens_this_month ?? 0) < (quota.tokens_monthly_limit ?? 0))
-  ) {
-    const seconds = Math.min(
-      voiceTrialDurationSeconds,
-      quota.daily_remaining_seconds ?? Infinity,
-      quota.weekly_remaining_seconds ?? Infinity
-    )
-    if (seconds > 0)
-      assessmentBanner = t('demoDuration', {
-        duration: formatVoiceDuration(seconds, locale),
-      })
-  }
   const [reviewPromptOpen, setReviewPromptOpen] = useState(false)
   const {
     selectedWord,
@@ -504,12 +371,6 @@ export default function ConversationMode({
       if (quotaRequestRef.current === controller) {
         quotaRequestRef.current = null
       }
-    }
-  }, [])
-
-  const refreshFreemium = useCallback(() => {
-    if (useConfigStore.getState().stripeEnabled) {
-      void useFreemiumStore.getState().fetchStatus(true)
     }
   }, [])
 
@@ -749,28 +610,6 @@ export default function ConversationMode({
     pauseVadRef.current = vad.pause
   }, [vad.pause])
 
-  const profileRequestRef = useRef<AbortController | null>(null)
-  const refreshCurrentUser = useCallback(async () => {
-    profileRequestRef.current?.abort()
-    const controller = new AbortController()
-    profileRequestRef.current = controller
-    const { sessionVersion, preferenceRevisions } = useAuthStore.getState()
-    try {
-      const res = await apiFetch('/api/auth/me', { signal: controller.signal })
-      if (!res.ok) return
-      const data = await res.json()
-      if (
-        controller.signal.aborted ||
-        !mountedRef.current ||
-        useAuthStore.getState().sessionVersion !== sessionVersion
-      )
-        return
-      setUser(mapUser(data, useAuthStore.getState().user), preferenceRevisions)
-    } catch {
-      // Non-fatal: the backend remains authoritative and the next /me refresh will sync state.
-    }
-  }, [setUser])
-
   // Transition from loading → ready when VAD finishes initialising
   useEffect(() => {
     if (vad.loading) return
@@ -878,12 +717,11 @@ export default function ConversationMode({
             )
               return
             void refreshQuota()
-            refreshFreemium()
           }, delay)
         )
       }
     },
-    [dismissTooltip, cancelQuotaRefresh, refreshQuota, refreshFreemium]
+    [dismissTooltip, cancelQuotaRefresh, refreshQuota]
   )
 
   // Auto-scroll transcript to bottom. Any transcript mutation moves the bubbles,
@@ -919,7 +757,6 @@ export default function ConversationMode({
           setErrorMsg(null)
           setQuota(null)
           setReviewPromptOpen(false)
-          setResultOwner(null)
           setSessionEnd(null)
           setStatus('ready')
         }
@@ -988,8 +825,6 @@ export default function ConversationMode({
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws
       const isCurrent = () => isCurrentSession(owner) && wsRef.current === ws
-      let situationStarted = false
-      let situationUsageRefreshed = false
 
       ws.onopen = () => {
         if (!isCurrent()) return
@@ -1016,7 +851,6 @@ export default function ConversationMode({
         if (context?.length && situationId === undefined)
           authPayload.context = context
         if (targetLanguage) authPayload.target_language = targetLanguage
-        if (voiceTrialToken) authPayload.voice_trial_token = voiceTrialToken
         if (lessonId !== undefined) authPayload.lesson_id = lessonId
         if (grammarPracticeSessionId !== undefined)
           authPayload.grammar_practice_session_id = grammarPracticeSessionId
@@ -1083,16 +917,6 @@ export default function ConversationMode({
         // Text → JSON control message
         try {
           const msg = JSON.parse(event.data as string) as WsMessage
-          // Admission precedes quota recording. The next pipeline frame arrives
-          // after recording, so an immediate read on admission would race it.
-          if (
-            situationStarted &&
-            !situationUsageRefreshed &&
-            (msg.type === 'status' || msg.type === 'transcript')
-          ) {
-            situationUsageRefreshed = true
-            refreshFreemium()
-          }
           convLogger.debug('ws text message', { type: msg.type })
           if ('turn_id' in msg && msg.turn_id !== undefined) {
             activeTurnIdRef.current = msg.turn_id
@@ -1100,7 +924,6 @@ export default function ConversationMode({
 
           switch (msg.type) {
             case 'situation_started':
-              if (situationId !== undefined) situationStarted = true
               break
             case 'transcript':
               if (msg.role === 'user') {
@@ -1195,11 +1018,9 @@ export default function ConversationMode({
               setErrorMsg(null)
               cleanEndRef.current = true
               assistantTurnActiveRef.current = false
-              if (sessionPracticeRef.current.completed) setResultOwner(owner)
               finalizeSession()
               convLogger.info('session end received', { reason: msg.reason })
               setStatus('ended')
-              if (trialMode) void refreshCurrentUser()
               break
 
             case 'error': {
@@ -1225,30 +1046,7 @@ export default function ConversationMode({
                 llm_failed: t('errorResponse'),
                 tts_failed: t('errorSpeech'),
               }
-              const accessFeature =
-                situationId !== undefined && msg.feature === 'situations'
-                  ? 'situations'
-                  : 'voice'
-              const accessFailure =
-                msg.code === 'subscription_required'
-                  ? getFreemiumAccessFailure(
-                      402,
-                      { detail: msg },
-                      accessFeature
-                    )
-                  : null
-              if (msg.code === 'subscription_required') {
-                if (accessFailure === 'exhausted') {
-                  if (accessFeature === 'situations')
-                    reportSituationAccessDenied()
-                  else reportAccessDenied()
-                } else refreshFreemium()
-              }
-              setErrorMsg(
-                accessFailure === 'exhausted'
-                  ? null
-                  : (errorMessages[msg.code] ?? tCommon('errorMessage'))
-              )
+              setErrorMsg(errorMessages[msg.code] ?? tCommon('errorMessage'))
               setStatus('error')
               assistantTurnActiveRef.current = false
               if (
@@ -1314,15 +1112,9 @@ export default function ConversationMode({
       grammarPracticeSessionId,
       situationId,
       situationStudyPlanId,
-      voiceTrialToken,
-      trialMode,
-      refreshCurrentUser,
       finalizeSession,
       isCurrentSession,
       showMemoryToast,
-      refreshFreemium,
-      reportAccessDenied,
-      reportSituationAccessDenied,
     ]
   )
 
@@ -1339,9 +1131,7 @@ export default function ConversationMode({
       sessionActive ||
       status === 'warming' ||
       status === 'connecting' ||
-      status === 'live' ||
-      accessExhausted ||
-      demoAccessEnded
+      status === 'live'
     )
       return
 
@@ -1353,7 +1143,6 @@ export default function ConversationMode({
     }
     sessionOwnerRef.current = owner
     sessionPracticeRef.current = { userSpoke: false, completed: false }
-    setResultOwner(null)
     setSessionEnd(null)
     setReviewPromptOpen(false)
     const isCurrent = () => isCurrentSession(owner)
@@ -1444,7 +1233,6 @@ export default function ConversationMode({
     let timeout: ReturnType<typeof setTimeout> | undefined
     warmupRef.current = { controller }
     let warmupResponse: Response
-    let warmupExhausted = false
     let voice: string | undefined
     try {
       voice = await resolveConfiguredTtsVoice(controller.signal)
@@ -1458,28 +1246,7 @@ export default function ConversationMode({
       warmupResponse = await apiFetch('/api/conversation/warmup', {
         method: 'POST',
         signal: controller.signal,
-        ...(voiceTrialToken
-          ? {
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ trial_token: voiceTrialToken }),
-            }
-          : {}),
       })
-      if (warmupResponse.status === 402) {
-        let body: unknown = null
-        try {
-          body = await warmupResponse.json()
-        } catch {
-          // Legacy/unstructured denials do not establish quota exhaustion.
-        }
-        if (controller.signal.aborted) throw controller.signal.reason
-        // Keep legacy detail ambiguous; only the additive reason confirms exhaustion.
-        warmupExhausted =
-          body !== null &&
-          typeof body === 'object' &&
-          getFreemiumAccessFailure(402, { detail: body }, 'voice') ===
-            'exhausted'
-      }
     } catch (error) {
       if (!isCurrent()) return
       setErrorMsg(t('errorConnection'))
@@ -1502,20 +1269,10 @@ export default function ConversationMode({
 
     if (!isCurrent()) return
     if (!warmupResponse.ok) {
-      setErrorMsg(
-        warmupResponse.status === 402
-          ? warmupExhausted
-            ? null
-            : tCommon('errorMessage')
-          : t('errorConnection')
-      )
+      setErrorMsg(t('errorConnection'))
       warmupLogger.error('warmup bad status', { status: warmupResponse.status })
       setStatus('error')
       finalizeSession()
-      if (warmupResponse.status === 402) {
-        if (warmupExhausted) reportAccessDenied()
-        else refreshFreemium()
-      }
       return
     }
 
@@ -1529,14 +1286,12 @@ export default function ConversationMode({
     const sessionDurationMs = sessionStartedAtRef.current
       ? Date.now() - sessionStartedAtRef.current
       : 0
-    if (completedPractice) setResultOwner(owner)
     startAttemptRef.current++
     cleanEndRef.current = true
     setErrorMsg(null)
     finalizeSession('manual')
     sessionStartedAtRef.current = null
     setStatus('ended')
-    if (trialMode) void refreshCurrentUser()
     if (
       completedPractice &&
       shouldShowVoiceReviewPrompt(getReviewPromptDismissal(), sessionDurationMs)
@@ -1552,7 +1307,6 @@ export default function ConversationMode({
     return () => {
       mountedRef.current = false
       cancelQuotaRefresh()
-      profileRequestRef.current?.abort()
       cleanEndRef.current = true
       finalizeSession('route_unload')
       sessionStartedAtRef.current = null
@@ -1604,16 +1358,6 @@ export default function ConversationMode({
           </button>
         )}
       </div>
-
-      {situationId !== undefined && (
-        <FreemiumQuotaBanner feature="situations" className="mb-4" />
-      )}
-
-      {assessmentBanner && status !== 'ended' && status !== 'error' && (
-        <div className="border-fl-accent/40 bg-fl-surface text-fl-muted-1 mb-4 border px-4 py-3 text-center font-mono text-xs tracking-widest uppercase">
-          {assessmentBanner}
-        </div>
-      )}
 
       <MemorySavedToast visible={memoryToast} announcementId={memoryToastId} />
 
@@ -1669,20 +1413,6 @@ export default function ConversationMode({
             {t(sessionEndMessageKey(sessionEnd))}
           </div>
         )}
-        {demoAccessEnded && status === 'ended' ? (
-          !reviewPromptOpen && <TrialPremiumCta />
-        ) : situationsExhausted ? (
-          <PaywallBanner feature="situations" compact />
-        ) : hasCompletedResult ? (
-          <PremiumResultOffer
-            feature="voice"
-            blocked={reviewPromptOpen}
-            accessExhausted={accessExhausted}
-            className="mb-4"
-          />
-        ) : accessExhausted ? (
-          <PaywallBanner feature="voice" compact />
-        ) : null}
       </div>
 
       {/* Status message */}
@@ -1693,9 +1423,7 @@ export default function ConversationMode({
       )}
 
       {/* Conversation starters — shown when idle, hidden as soon as session starts */}
-      {!trialMode &&
-        !accessExhausted &&
-        lessonId === undefined &&
+      {lessonId === undefined &&
         grammarPracticeSessionId === undefined &&
         situationId === undefined &&
         !sessionActive &&
@@ -1747,13 +1475,6 @@ export default function ConversationMode({
             <SessionTimeoutBanner deadline={warningDeadline} />
           </div>
         )}
-        {freeVoice && freeVoice.voice_limit_seconds > 0 && (
-          <FreeVoiceBalance
-            seconds={
-              voiceAccessExhausted ? 0 : freeVoice.voice_remaining_seconds
-            }
-          />
-        )}
         {quota && <QuotaPill quota={quota} />}
         <StatusIndicator
           status={status}
@@ -1761,14 +1482,12 @@ export default function ConversationMode({
           assistantSpeaking={assistantSpeaking}
           assistantThinking={assistantThinking}
         />
-        {!accessExhausted && !demoAccessEnded && (
-          <MicButton
-            status={status}
-            sessionActive={sessionActive}
-            onStart={handleStart}
-            onStop={handleStop}
-          />
-        )}
+        <MicButton
+          status={status}
+          sessionActive={sessionActive}
+          onStart={handleStart}
+          onStop={handleStop}
+        />
       </div>
       <ReviewPrompt
         open={reviewPromptOpen}

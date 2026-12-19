@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from app.core.config import settings
 from app.models.game import GameAdmission, GameRequest, GameSession
 from app.models.progress import Progress
 from app.models.progress_reward import ProgressReward
@@ -295,8 +294,6 @@ async def test_types_have_separate_sessions_history_and_immutable_request_identi
     plan = await db_session.scalar(select(StudyPlan))
     mocked = AsyncMock()
     monkeypatch.setattr("app.routers.games.generate_game", mocked)
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 3)
     body = {"request_id": str(uuid4()), "study_plan_id": plan.id, "mode": "free"}
     detective = await client.post("/api/games/detective", headers=headers, json=body)
     assert detective.status_code == 202
@@ -315,7 +312,6 @@ async def test_types_have_separate_sessions_history_and_immutable_request_identi
         catalog = (await client.get(f"/api/games/{kind}", headers=headers)).json()
         assert catalog["total"] == 1
         assert catalog["history"][0]["id"] == expected["request_id"]
-        assert catalog["quota"]["remaining"] == settings.FREEMIUM_GAMES_DAILY - 2
     assert (await client.get("/api/games/unknown", headers=headers)).status_code == 422
     session = await db_session.get(GameSession, original["request_id"])
     session.status = "abandoned"
@@ -341,32 +337,11 @@ async def test_types_have_separate_sessions_history_and_immutable_request_identi
     assert mocked.await_count == 2
 
 
-async def test_order_cannot_bypass_quota_consumed_by_detective(
-    client, db_session, test_user_with_plan, monkeypatch
-):
-    _, headers = test_user_with_plan
-    plan = await db_session.scalar(select(StudyPlan))
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 1)
-    monkeypatch.setattr("app.routers.games.generate_game", AsyncMock())
-    body = {"request_id": str(uuid4()), "study_plan_id": plan.id, "mode": "free"}
-    assert (
-        await client.post("/api/games/detective", headers=headers, json=body)
-    ).status_code == 202
-    assert (
-        await client.post(
-            "/api/games/sentence-order", headers=headers, json={**body, "request_id": str(uuid4())}
-        )
-    ).status_code == 402
-    assert await db_session.scalar(select(func.count()).select_from(GameAdmission)) == 1
-
-
 @pytest.mark.parametrize("outcome", ["valid", "rejected", "timeout", "wrong_source"])
 async def test_order_generation_reviews_before_consuming_quota(
     db_session, test_user_with_plan, monkeypatch, outcome
 ):
     user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     plan = await db_session.scalar(select(StudyPlan))
     session, _ = await games.create_game(
         db_session,

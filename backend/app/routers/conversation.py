@@ -7,8 +7,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from jwt.exceptions import PyJWTError
-from pydantic import BaseModel
-from redis.asyncio import Redis
 from sqlalchemy import select
 
 from app.core.app_logger import get_logger
@@ -16,7 +14,6 @@ from app.core.config import settings
 from app.core.deps import (
     MAINTENANCE_KEY,
     get_current_user,
-    get_redis,
     require_not_maintenance,
 )
 from app.core.limiter import limiter
@@ -27,18 +24,7 @@ from app.models.user import User
 from app.models.user_language import UserLanguage
 from app.schemas.auth import SUPPORTED_TARGET_LANGUAGES
 from app.schemas.tts_stt import CLOUD_TTS_VOICES
-from app.services.assessment_voice_trial import (
-    AssessmentVoiceTrial,
-    consume_assessment_voice_trial_token,
-    validate_assessment_voice_trial_token,
-)
 from app.services.conversation_pipeline import ConversationPipeline
-from app.services.freemium_service import (
-    check_situations_quota,
-    check_voice_quota,
-    is_freemium_trial_active,
-    record_situation_usage,
-)
 from app.services.grammar_voice_practice import load_grammar_voice_practice
 from app.services.language_helpers import lesson_practice_title, voice_session_title
 from app.services.lesson_voice_practice import load_lesson_voice_practice
@@ -46,7 +32,6 @@ from app.services.llm_adapter import llm_adapter
 from app.services.memory_service import get_user_memories
 from app.services.quota_service import check_all_quotas
 from app.services.situations import load_situation_practice
-from app.services.subscription_service import is_subscribed
 from app.utils.db import db_session
 from app.utils.redis import redis_client as _redis_client
 
@@ -54,67 +39,6 @@ logger = get_logger(__name__)
 
 router = APIRouter(tags=["conversation"])
 WARMUP_TIMEOUT_SECONDS = 60
-
-
-# ── Shared voice access check ──────────────────────────────────────────────────
-
-
-async def _check_voice_access(
-    user: User,
-    redis_client: Redis,
-    voice_trial_token: str | None = None,
-) -> tuple[bool, bool, AssessmentVoiceTrial | None, int, dict[str, str | int] | None]:
-    """Check whether a user can access voice conversation.
-
-    Returns (allowed, freemium_ok, voice_trial, freemium_remaining_seconds, failure).
-    - allowed: overall access granted
-    - freemium_ok: access via freemium voice quota (for usage recording)
-    - voice_trial: access via one-time assessment demo (None if not used)
-    - freemium_remaining_seconds: remaining seconds when access is via voice quota
-    - failure: additive denial metadata, including quota seconds only when known
-
-    Check order: subscribed → freemium trial → freemium voice quota → assessment trial.
-    """
-    if is_subscribed(user, settings.STRIPE_ENABLED):
-        return True, False, None, 0, None
-
-    if is_freemium_trial_active(user.freemium_trial_ends_at):
-        return True, False, None, 0, None
-
-    vq = None
-    unavailable = False
-    try:
-        vq = await check_voice_quota(redis_client, user.id)
-        if vq.allowed:
-            return True, True, None, vq.remaining, None
-    except Exception:
-        unavailable = True
-        logger.exception("[voice_access] Redis unavailable during freemium quota check")
-
-    try:
-        trial = await validate_assessment_voice_trial_token(
-            redis_client,
-            user=user,
-            token=voice_trial_token,
-            stripe_enabled=settings.STRIPE_ENABLED,
-        )
-        if trial:
-            return True, False, trial, 0, None
-    except Exception:
-        unavailable = True
-        logger.exception("[voice_access] Redis unavailable during assessment trial validation")
-
-    failure: dict[str, str | int] = {
-        "reason": "freemium_unavailable" if unavailable else "freemium_exhausted",
-        "feature": "voice",
-    }
-    if vq is not None:
-        failure.update(remaining=vq.remaining, limit=vq.limit)
-    return False, False, None, 0, failure
-
-
-class ConversationWarmupRequest(BaseModel):
-    trial_token: str | None = None
 
 
 def _make_silence_wav(duration_ms: int = 100, sample_rate: int = 16000) -> bytes:
@@ -145,24 +69,14 @@ def _make_silence_wav(duration_ms: int = 100, sample_rate: int = 16000) -> bytes
 @limiter.limit("20/minute")
 async def conversation_warmup(
     request: Request,
-    data: ConversationWarmupRequest | None = None,
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(get_current_user),
-    redis=Depends(get_redis),
+    _current_user: User = Depends(get_current_user),
 ) -> JSONResponse:
     """Pre-heat TTS and STT services before a conversation session starts.
 
     Awaits best-effort provider probes within a shared time budget before
     the frontend opens the WebSocket. This is not a strict health check.
     """
-    allowed, _, _, _, failure = await _check_voice_access(
-        current_user,
-        redis,
-        voice_trial_token=data.trial_token if data else None,
-    )
-    if not allowed:
-        return JSONResponse({"detail": "subscription_required", **(failure or {})}, status_code=402)
-
     tts_service = getattr(request.app.state, "tts_service", None)
     stt_service = getattr(request.app.state, "stt_service", None)
 
@@ -224,7 +138,6 @@ async def conversation_ws(
         token = auth_msg.get("token", "")
         initial_context_raw = auth_msg.get("context")  # optional chat history
         voice_pref: str = auth_msg.get("voice", "") or ""
-        voice_trial_token: str | None = auth_msg.get("voice_trial_token")
         target_language_from_client: str | None = auth_msg.get("target_language")
         lesson_id_raw = auth_msg.get("lesson_id")
         has_lesson_practice = "lesson_id" in auth_msg
@@ -283,10 +196,10 @@ async def conversation_ws(
         except Exception:
             pass  # Redis failure → allow through
 
-        # Situations are server-selected sources, validated before any quota or demo claim.
+        # Situations are server-selected sources, validated before the session starts.
         situation_practice = None
         if has_situation_practice:
-            if not (has_lesson_practice or has_grammar_practice or "voice_trial_token" in auth_msg):
+            if not (has_lesson_practice or has_grammar_practice):
                 situation_practice = await load_situation_practice(
                     db,
                     user_id,
@@ -297,77 +210,6 @@ async def conversation_ws(
                 await websocket.send_json({"type": "error", "code": "situation_unavailable"})
                 await websocket.close(code=1008)
                 return
-
-        freemium_situation = bool(
-            situation_practice
-            and not is_subscribed(user, settings.STRIPE_ENABLED)
-            and not is_freemium_trial_active(user.freemium_trial_ends_at)
-        )
-        if freemium_situation:
-            situation_failure: dict[str, str | int] | None = None
-            try:
-                async with _redis_client() as redis_situation:
-                    quota = await check_situations_quota(redis_situation, user_id)
-                if not quota.allowed:
-                    situation_failure = {
-                        "reason": "freemium_exhausted",
-                        "remaining": quota.remaining,
-                        "limit": quota.limit,
-                    }
-            except Exception:
-                logger.exception("[conversation] Situation quota unavailable — blocking")
-                situation_failure = {"reason": "freemium_unavailable"}
-            if situation_failure is not None:
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "code": "subscription_required",
-                        "feature": "situations",
-                        **situation_failure,
-                    }
-                )
-                await websocket.close(code=1008)
-                return
-
-        # Check subscription, freemium trial, freemium voice quota, or assessment voice trial.
-        allowed = False
-        voice_trial = None
-        freemium_ok = False
-        freemium_remaining_seconds = 0
-        access_failure: dict[str, str | int] | None = {
-            "reason": "freemium_unavailable",
-            "feature": "voice",
-        }
-        try:
-            async with _redis_client() as redis_access:
-                (
-                    allowed,
-                    freemium_ok,
-                    voice_trial,
-                    freemium_remaining_seconds,
-                    access_failure,
-                ) = await _check_voice_access(
-                    user, redis_access, voice_trial_token=voice_trial_token
-                )
-        except Exception:
-            logger.exception(
-                "[conversation] Redis unavailable during voice access check — blocking"
-            )
-        if not allowed:
-            logger.info(
-                "[conversation] User %s has no active subscription — closing WS 1008",
-                user_id,
-            )
-            await websocket.send_json(
-                {
-                    "type": "error",
-                    "code": "subscription_required",
-                    "message": "Voice conversation is not available on your current plan.",
-                    **(access_failure or {}),
-                }
-            )
-            await websocket.close(code=1008)
-            return
 
         # --- Guard: TTS and STT must be enabled ---
         tts_service = getattr(websocket.app.state, "tts_service", None)
@@ -465,9 +307,7 @@ async def conversation_ws(
         study_plan_id_for_conv = plan.id if plan else None
 
         # Read user settings before session closes to avoid DetachedInstanceError
-        max_duration = (
-            voice_trial.duration_seconds if voice_trial else user.conversation_max_duration
-        )
+        max_duration = user.conversation_max_duration
         inactivity_timeout = user.conversation_inactivity_timeout
         native_language = user.native_language
         student_name = user.display_name
@@ -521,32 +361,6 @@ async def conversation_ws(
         except Exception as exc:
             logger.error("[conversation] Quota check failed: %s", exc)
             raise
-
-        if voice_trial:
-            try:
-                async with db_session() as db_trial:
-                    try:
-                        await consume_assessment_voice_trial_token(
-                            redis,
-                            db=db_trial,
-                            user_id=user_id,
-                            token=voice_trial.token,
-                        )
-                        await db_trial.commit()
-                    except Exception:
-                        await db_trial.rollback()
-                        raise
-            except Exception as exc:
-                logger.error("[conversation] Failed to consume voice trial: %s", exc)
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "code": "internal_error",
-                        "message": "Failed to initialise trial conversation.",
-                    }
-                )
-                await websocket.close(code=1011)
-                return
 
         # Create or reuse a Conversation record so the full transcript is persisted
         # to the same chat_history table used by text chats — this makes voice
@@ -623,9 +437,6 @@ async def conversation_ws(
 
         max_duration = quota.max_duration
         duration_limit = quota.limit
-        if freemium_ok and freemium_remaining_seconds <= max_duration:
-            max_duration = freemium_remaining_seconds
-            duration_limit = "freemium"
         logger.info(
             "[conversation] Session started — user=%s cefr=%s max_duration=%ss inactivity=%ss context_turns=%s",
             user_id,
@@ -665,18 +476,10 @@ async def conversation_ws(
             user_agent=websocket.headers.get("user-agent", ""),
         )
         pipeline._redis = redis
-        pipeline._freemium_voice = freemium_ok
 
         try:
             if situation_practice:
                 await websocket.send_json({"type": "situation_started"})
-            if freemium_situation:
-                # The source was admitted and its startup acknowledgement was sent successfully.
-                # Like other Redis freemium counters, successful work is recorded best-effort.
-                try:
-                    await record_situation_usage(redis, user_id)
-                except Exception:
-                    logger.exception("[conversation] Failed to record situation usage")
             await pipeline.run(websocket)
         except WebSocketDisconnect:
             logger.info("[conversation] WebSocketDisconnect — user=%s", user_id)

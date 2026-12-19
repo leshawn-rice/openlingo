@@ -54,8 +54,8 @@ const themeScript = `(function(){try{var t='system';var s=localStorage.getItem('
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'FreeLingo',
-    template: '%s | FreeLingo',
+    default: 'OpenLingo',
+    template: '%s | OpenLingo',
   },
   // Public content opts in at its own route; private and account pages stay out.
   robots: { index: false, follow: true },

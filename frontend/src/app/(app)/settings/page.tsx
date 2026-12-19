@@ -6,7 +6,7 @@ const legacyDestinations = new Map([
   ['#account', '/settings/account'],
   ['#preferences', '/settings/preferences#theme'],
   ['#voice', '/settings/studies#conversation'],
-  ['#plan', '/settings/plan'],
+  ['#plan', '/settings/studies#usage'],
   ['#community', '/help/review'],
   ['#legal', '/settings/account#privacy'],
 ])

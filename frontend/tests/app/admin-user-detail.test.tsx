@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import React from 'react'
 
 vi.mock('next-intl', () => ({
@@ -37,7 +30,6 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import AdminUserStatsPage from '@/app/(app)/admin/users/[id]/page'
-import { useConfigStore } from '@/store/config'
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -55,8 +47,6 @@ const user = {
   native_language: 'en',
   is_active: true,
   is_verified: true,
-  subscription_status: 'active',
-  subscription_ends_at: '2027-01-01T00:00:00Z',
   stripe_customer_id: 'cus_test',
   conversation_weekly_sessions: 5,
   conversation_daily_minutes: 10,
@@ -94,46 +84,11 @@ describe('AdminUserStatsPage', () => {
     })
   })
 
-  it('hides subscription status and controls when Stripe is disabled', async () => {
-    useConfigStore.setState({ stripeEnabled: false })
-
-    render(<AdminUserStatsPage />)
-
-    await waitFor(() => expect(screen.getAllByText('Ada').length).toBeGreaterThan(0))
-    expect(screen.queryByText('tabSubscription')).toBeNull()
-    expect(screen.queryByText('statusActive')).toBeNull()
-    expect(screen.queryByText('subscriptionOverride')).toBeNull()
-  })
-
-  it('keeps subscription status and controls when Stripe is enabled', async () => {
-    useConfigStore.setState({ stripeEnabled: true })
-
-    render(<AdminUserStatsPage />)
-
-    const subscriptionTab = await screen.findByRole('button', {
-      name: 'tabSubscription',
-    })
-    expect(screen.getByText('statusActive')).toBeDefined()
-    fireEvent.click(subscriptionTab)
-    expect(screen.getByText('subscriptionOverride')).toBeDefined()
-    expect(screen.getByText('cus_test')).toBeDefined()
-  })
-
-  it.each(['unverifyEmail', 'subscriptionConfirm'])(
+  it.each(['unverifyEmail'])(
     'locks the %s confirmation while the change is pending',
     async (action) => {
-      useConfigStore.setState({ stripeEnabled: true })
       render(<AdminUserStatsPage />)
-      if (action === 'unverifyEmail') {
-        fireEvent.click(await screen.findByRole('button', { name: action }))
-      } else {
-        fireEvent.click(
-          await screen.findByRole('button', { name: 'tabSubscription' })
-        )
-        fireEvent.change(screen.getByLabelText('subscriptionOverride'), {
-          target: { value: 'none' },
-        })
-      }
+      fireEvent.click(await screen.findByRole('button', { name: action }))
 
       const request = Promise.withResolvers<Response>()
       mockApiFetch.mockReturnValueOnce(request.promise)

@@ -46,9 +46,7 @@ describe('situation source and catalog validation', () => {
   })
 
   it('validates returned owner context and presentation identifiers', async () => {
-    vi.mocked(apiFetch).mockResolvedValue(
-      new Response(JSON.stringify(catalog))
-    )
+    vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify(catalog)))
     await expect(
       fetchSituationCatalog(7, new AbortController().signal)
     ).resolves.toEqual(catalog)
@@ -75,12 +73,15 @@ describe('situation source and catalog validation', () => {
     ).rejects.toThrow()
   })
 
-  it.each([404, 409])('distinguishes stale plan response %s', async (status) => {
-    vi.mocked(apiFetch).mockResolvedValue(new Response(null, { status }))
-    await expect(
-      fetchSituationCatalog(7, new AbortController().signal)
-    ).rejects.toBeInstanceOf(SituationContextError)
-  })
+  it.each([404, 409])(
+    'distinguishes stale plan response %s',
+    async (status) => {
+      vi.mocked(apiFetch).mockResolvedValue(new Response(null, { status }))
+      await expect(
+        fetchSituationCatalog(7, new AbortController().signal)
+      ).rejects.toBeInstanceOf(SituationContextError)
+    }
+  )
 
   it('discards a body decoded after cancellation', async () => {
     const controller = new AbortController()
@@ -91,8 +92,6 @@ describe('situation source and catalog validation', () => {
         return catalog
       },
     } as Response)
-    await expect(
-      fetchSituationCatalog(7, controller.signal)
-    ).rejects.toThrow()
+    await expect(fetchSituationCatalog(7, controller.signal)).rejects.toThrow()
   })
 })

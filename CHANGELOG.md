@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - Unreleased
+
+### Added
+
+- Adopt the REUSE specification (`REUSE.toml`, `LICENSES/`): upstream code is AGPL-3.0-only, OpenLingo changes are also available under MIT, and vendored ONNX Runtime, vad-web, and Silero VAD files keep their own licenses. PR checks run `reuse lint`.
+- Add Alembic migration `0067_remove_billing`, which drops the billing columns and the `billing_checkouts`, `stripe_webhook_receipts`, and `revenuecat_webhook_receipts` tables.
+- Add Dependabot updates for GitHub Actions.
+- Add a weekly upstream-sync workflow that proposes upstream FreeLingo changes as a pull request, or opens an issue when they conflict, plus `scripts/fork-guard.py`, which PR checks run to block reintroduced billing code, the old project name, and forked Alembic heads. See `UPSTREAM_SYNC.md`.
+
+### Changed
+
+- Rename the project from FreeLingo to OpenLingo across the interface, emails, translations, documentation, container and image names, and default identifiers (development database name, keychain service, browser storage keys). Default domains in configuration and documentation use `openlingo.app`.
+- Every feature is available to every account. Only per-user conversation and token limits, rate limits, and maintenance mode restrict usage.
+- Onboarding now has two steps and goes straight to the dashboard.
+- Landing and footer source-code links point to this fork's repository, so a hosted instance offers its own source as AGPL-3.0 §13 requires.
+- The production Compose file pulls this fork's published images, and image workflows publish under the repository owner's GHCR namespace.
+- PR checks also run for pull requests targeting `main`.
+
+### Removed
+
+- Remove Stripe Checkout, Customer Portal, and webhooks; RevenueCat synchronization; freemium allowances and trials; the post-assessment voice demo; pricing, paywalls, and Premium prompts; and the `/api/billing/*`, `/api/freemium/status`, and `/api/assessment/voice-trial` endpoints with their configuration variables and the `stripe` dependency.
+- Remove the commercial license, Contributor License Agreement, Code of Conduct, and funding configuration.
+- Remove `/.well-known/apple-app-site-association`, which associated the upstream author's iOS app with the hosting domain.
+
+### Security
+
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
+- Pin every GitHub Action to a full commit SHA, deny workflow token permissions by default with per-job grants, stop persisting checkout credentials, and pass expression values to shell steps through environment variables.
+- Rate limiting no longer trusts the client-controlled left-most `X-Forwarded-For` entry.
+- The backend container runs as an unprivileged user (UID 1001).
+- The backend refuses to start with `CHANGE_ME` placeholder database or Redis credentials.
+- Production Compose and `.env.example` default `COOKIE_SECURE` to `true`.
+
 ## [1.14.65] - 2026-12-18
 
 ### Added
@@ -103,6 +136,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Update shadcn to 4.24.1 to resolve the remaining minimatch glob-pattern denial of service (GHSA-g3hv-75wg-m249). Both shadcn and typescript-eslint now use minimatch 11.0.11.
 - Update cross-spawn to 7.1.2 to prevent command and argument injection when frontend tooling starts processes on Windows.
 
@@ -140,6 +174,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Update FastAPI to prevent excessive request-parameter processing from blocking a worker (GHSA-f56c-v883-vx8r), Pydantic to fix validation of extra fields, and websockets to limit memory use when receiving fragmented messages.
 - Update Python and the Stripe SDK to distrust compromised certificate authorities, refresh certifi’s trusted roots, and update Node.js to address HTTP/2 and TLS vulnerabilities.
 
@@ -175,6 +210,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Update Next.js and its ESLint configuration to 16.4.6 to fix cached data disclosure across root parameters (GHSA-mfr8-8qww-v76h).
 - Update the transitive typescript-eslint packages to 8.73.0, adopting the patched minimatch dependency for glob-pattern denial of service (GHSA-g3hv-75wg-m249). The separate shadcn dependency chain remains affected pending an upstream update.
 
@@ -218,6 +254,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Updated the shared runtime and development dependency `dnspython` to 2.9.2 to fix excessive memory and CPU consumption when parsing malicious WKS records in zone files.
 - Updated the shared runtime and development dependency `opentelemetry-api` to 1.45.2 to fix denial of service through quadratic-time parsing of malicious `traceparent` values.
 
@@ -233,6 +270,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Updated transitive Hono dependencies to `hono` 4.13.18 and `@hono/node-server` 2.1.8 to address middleware and validation bypasses, HTML injection, and WebSocket upgrade vulnerabilities.
 
 ## [1.12.15] - 2026-11-12
@@ -354,6 +392,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Updated frontend transitive dependencies to Zod 4.6.7, ip-address 10.7.4, brace-expansion 1.1.21 and 5.0.12, and undici 7.30.1 to address denial-of-service vulnerabilities, IP classification and subnet allowlist bypasses, and a Subresource Integrity bypass.
 - Updated backend opentelemetry-api to 1.45.1 for runtime and development dependencies to prevent excessive CPU usage when parsing malformed tracestate headers.
 
@@ -369,12 +408,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Replaced the end-of-life Node.js 25 runtime with Node.js 26.12.1 and updated Python to 3.14.9 to incorporate upstream security fixes.
 
 ## [1.10.50] - 2026-10-21
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Updated backend certifi to 2026.10.19 and pip to 26.2.2 across backend images, CI, and local tooling to incorporate CA trust fixes for the eMudhra intermediate certificate compromise.
 
 ## [1.10.45] - 2026-10-20
@@ -423,6 +464,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Updated Next.js and eslint-config-next to 16.4.2, including upstream security fixes and the corrected sharp 0.35.5 image-processing dependency.
 
 ## [1.10.30] - 2026-10-12
@@ -1861,6 +1903,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Security
 
+- Registration no longer makes the first account an administrator (`FIRST_USER_IS_ADMIN` is removed), which a stranger could claim on a newly exposed server. Operators create and manage administrators with `python -m app.cli create-admin`, `promote`, and `demote`.
 - Rate limit 5/min added to `POST /api/auth/register` to prevent account enumeration and resource abuse (A-01)
 - WebSocket authentication token now sent as first JSON message after `accept()` instead of as URL query parameter, preventing token exposure in server logs and browser history (A-02)
 - Audio uploads to STT endpoint capped at 50 MB; requests exceeding the limit return HTTP 413 (A-03)

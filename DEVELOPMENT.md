@@ -17,7 +17,7 @@ Edit `.env.dev`:
 
 - Set `DATA_PATH` to a writable directory for database, Redis, avatar, and audio data.
 - Select the LLM, TTS, and STT providers and their models.
-- Use `http://localhost:3000` for application and billing return URLs.
+- Use `http://localhost:3000` for application return URLs.
 
 The development stack contains PostgreSQL, Redis, the backend, and the frontend. Use cloud TTS/STT
 unless you have configured separate Kokoro or Whisper services. See
@@ -28,13 +28,13 @@ unless you have configured separate Kokoro or Whisper services. See
 Create the credentials in macOS Keychain from the terminal:
 
 ```bash
-security add-generic-password -U -a anthropic -s freelingo -w
-security add-generic-password -U -a deepseek  -s freelingo -w
-security add-generic-password -U -a gemini    -s freelingo -w
-security add-generic-password -U -a openai    -s freelingo -w
-security add-generic-password -U -a postgres  -s freelingo -w
-security add-generic-password -U -a redis     -s freelingo -w
-security add-generic-password -U -a secretkey -s freelingo -w
+security add-generic-password -U -a anthropic -s openlingo -w
+security add-generic-password -U -a deepseek  -s openlingo -w
+security add-generic-password -U -a gemini    -s openlingo -w
+security add-generic-password -U -a openai    -s openlingo -w
+security add-generic-password -U -a postgres  -s openlingo -w
+security add-generic-password -U -a redis     -s openlingo -w
+security add-generic-password -U -a secretkey -s openlingo -w
 ```
 
 Each command prompts for the secret. `-U` updates an existing entry, and placing `-w` last keeps

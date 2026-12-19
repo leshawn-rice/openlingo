@@ -1,4 +1,10 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 
@@ -6,8 +12,7 @@ const mockApiFetch = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api', () => ({ apiFetch: mockApiFetch }))
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) =>
-    key === 'close' ? 'Cerrar' : key,
+  useTranslations: () => (key: string) => (key === 'close' ? 'Cerrar' : key),
 }))
 
 const labels = {
@@ -119,9 +124,15 @@ describe('useWordSave', () => {
     act(() => result.current.handleTextSelection('El perro corre'))
     act(() => vi.advanceTimersByTime(0))
     let resolveSave!: (value: unknown) => void
-    mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
+    mockApiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSave = resolve
+      })
+    )
     let pending!: Promise<void>
-    act(() => { pending = result.current.handleSaveWord() })
+    act(() => {
+      pending = result.current.handleSaveWord()
+    })
     unmount()
     mockSelection('gato')
     const nextSelection = window.getSelection()!

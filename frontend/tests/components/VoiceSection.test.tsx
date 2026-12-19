@@ -274,7 +274,9 @@ describe('VoiceSection', () => {
     })
     await clickPreview()
     await act(async () => first.resolve(response()))
-    expect(screen.getByRole('button', { name: es.common.loading, busy: true })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: es.common.loading, busy: true })
+    ).toBeDisabled()
     expect(audios).toHaveLength(0)
     await act(async () => second.resolve(response()))
     expect(audios).toHaveLength(1)
@@ -292,9 +294,7 @@ describe('VoiceSection', () => {
     await act(async () => playing.reject(new Error('Playback blocked')))
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('alert')).toHaveTextContent(es.listening.audioError)
-    expect(
-      screen.getByRole('button', { name: es.common.retry })
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: es.common.retry })).toBeEnabled()
     playResult = Promise.resolve()
     await clickPreview()
     expect(audios).toHaveLength(2)
@@ -305,14 +305,20 @@ describe('VoiceSection', () => {
     show()
     await clickPreview()
     const obsolete = audios[0].onerror
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'male' } })
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'male' },
+    })
     await clickPreview()
     act(() => obsolete?.())
     expect(screen.queryByRole('alert')).toBeNull()
     act(() => audios[1].onerror?.())
     expect(screen.getByRole('alert')).toHaveTextContent(es.listening.audioError)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'female' } })
-    expect(screen.getByRole('button', { name: es.settings.voicePlay })).toBeEnabled()
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'female' },
+    })
+    expect(
+      screen.getByRole('button', { name: es.settings.voicePlay })
+    ).toBeEnabled()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })

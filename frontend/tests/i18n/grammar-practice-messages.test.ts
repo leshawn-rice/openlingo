@@ -24,9 +24,6 @@ describe.each(SUPPORTED_LOCALES)(
           (key) => `grammarPractice.${key}`
         ),
         'nav.practiceGrammar',
-        'freemium.grammarPracticeLabel',
-        'billing.paywallGrammarPracticeTitle',
-        'billing.paywallGrammarPracticeDesc',
       ]) {
         const text = t(key, { count: 10, percent: 80, correct: 4, answered: 5 })
         expect(text.trim()).not.toBe('')

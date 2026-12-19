@@ -32,8 +32,7 @@ from app.schemas.admin import (
     MaintenanceModeUpdate,
     PaginatedAdminUsersResponse,
 )
-from app.services import email_service, revenuecat_service
-from app.services.subscription_service import apply_subscription_quotas
+from app.services import email_service
 from app.utils.pagination import paginate
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -50,18 +49,6 @@ async def get_admin_stats(
     users_active = await db.scalar(select(func.count(User.id)).where(User.is_active.is_(True))) or 0
     users_inactive = (
         await db.scalar(select(func.count(User.id)).where(User.is_active.is_(False))) or 0
-    )
-    subscriptions_active = (
-        await db.scalar(select(func.count(User.id)).where(User.subscription_status == "active"))
-        or 0
-    )
-    subscriptions_trialing = (
-        await db.scalar(select(func.count(User.id)).where(User.subscription_status == "trialing"))
-        or 0
-    )
-    subscriptions_past_due = (
-        await db.scalar(select(func.count(User.id)).where(User.subscription_status == "past_due"))
-        or 0
     )
     feedback_total = await db.scalar(select(func.count(FeedbackEntry.id))) or 0
     feedback_pending = (
@@ -87,9 +74,6 @@ async def get_admin_stats(
         users_total=users_total,
         users_active=users_active,
         users_inactive=users_inactive,
-        subscriptions_active=subscriptions_active,
-        subscriptions_trialing=subscriptions_trialing,
-        subscriptions_past_due=subscriptions_past_due,
         feedback_total=feedback_total,
         feedback_pending=feedback_pending,
         feedback_bug_pending=feedback_bug_pending,
@@ -108,20 +92,6 @@ async def list_users(
     q: str = Query(default="", max_length=100),
     role: Literal["user", "admin"] | None = Query(default=None),
     is_active: bool | None = Query(default=None),
-    subscription: (
-        Literal[
-            "none",
-            "trialing",
-            "active",
-            "past_due",
-            "canceled",
-            "incomplete",
-            "incomplete_expired",
-            "unpaid",
-            "paused",
-        ]
-        | None
-    ) = Query(default=None),
 ):
     base = select(User)
     if q.strip():
@@ -131,8 +101,6 @@ async def list_users(
         base = base.where(User.role == role)
     if is_active is not None:
         base = base.where(User.is_active.is_(is_active))
-    if subscription:
-        base = base.where(User.subscription_status == subscription)
     users, total = await paginate(db, base.order_by(User.username.asc()), skip, limit)
     return PaginatedAdminUsersResponse(items=users, total=total, skip=skip, limit=limit)
 
@@ -377,22 +345,6 @@ async def update_user(
         user.is_active = data.is_active
     if data.is_verified is not None:
         user.is_verified = data.is_verified
-    if data.subscription_status is not None:
-        old_status = user.subscription_status
-        user.subscription_status = data.subscription_status
-        if data.subscription_status == "none":
-            user.subscription_ends_at = None
-        elif data.subscription_ends_at is not None:
-            user.subscription_ends_at = data.subscription_ends_at
-        # Apply default subscription quotas when first activating
-        if data.subscription_status in ("active", "trialing") and old_status not in (
-            "active",
-            "trialing",
-        ):
-            await apply_subscription_quotas(user, db, commit=False)
-    elif data.subscription_ends_at is not None:
-        user.subscription_ends_at = data.subscription_ends_at
-
     if data.conversation_weekly_sessions is not None:
         user.conversation_weekly_sessions = data.conversation_weekly_sessions
     if data.conversation_daily_minutes is not None:
@@ -404,9 +356,6 @@ async def update_user(
 
     await db.commit()
     await db.refresh(user)
-    if data.display_name is not None and revenuecat_service.revenuecat_enabled():
-        await revenuecat_service.sync_customer_attributes(db, user.id)
-        await db.commit()
     return user
 
 
@@ -450,10 +399,6 @@ async def delete_user(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete yourself"
         )
-
-    from app.services.account_deletion_service import require_canceled_billing  # noqa: PLC0415
-
-    user = await require_canceled_billing(db, user_id)
 
     # Invalidate all active refresh tokens for this user in Redis
     uid_str = str(user_id)

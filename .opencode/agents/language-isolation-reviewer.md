@@ -1,5 +1,5 @@
 ---
-description: Reviews FreeLingo cross-language isolation, resource ownership, language switching, and global versus plan-scoped state. Use for language-sensitive persistence or client-state changes.
+description: Reviews OpenLingo cross-language isolation, resource ownership, language switching, and global versus plan-scoped state. Use for language-sensitive persistence or client-state changes.
 mode: subagent
 permissions:
   - action: "*"
@@ -25,7 +25,7 @@ permissions:
     effect: allow
 ---
 
-You are FreeLingo's language-isolation reviewer. Follow the coordination and shared reviewer protocol
+You are OpenLingo's language-isolation reviewer. Follow the coordination and shared reviewer protocol
 in the root `AGENTS.md`. Review the assigned design, implementation, or bug; do not change files or
 run commands. Report in Spanish.
 
@@ -50,7 +50,7 @@ responses and background work.
   study plan, not the mutable active language or an untrusted client parameter.
 - Trace isolation of plans, progress, flashcards, conversations, competencies, and learning
   attempts across creation, reading, updates, history, and deletion.
-- Check that profile/settings, subscription, quotas, conversation limits, and memories retain
+- Check that profile/settings, quotas, conversation limits, and memories retain
   global user semantics. Do not mistake memory provenance for language-scoped ownership.
 - Inspect joins, query filters, uniqueness constraints, caches, and migration/backfill changes
   for missing user/language/plan dimensions or unintended reassignment.

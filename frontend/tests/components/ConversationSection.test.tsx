@@ -16,7 +16,6 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { ConversationSection } from '@/components/settings/ConversationSection'
-import { createCheckout } from '@/lib/billing'
 import { useAuthStore } from '@/store/auth'
 
 const defaultUser = {
@@ -68,7 +67,9 @@ describe('ConversationSection', () => {
     const option = screen.getByRole('radio', { name: 'speechPauseSec3' })
     fireEvent.click(option)
     expect(option).toBeChecked()
-    expect(screen.getByRole('radio', { name: 'speechPauseAuto' })).not.toBeChecked()
+    expect(
+      screen.getByRole('radio', { name: 'speechPauseAuto' })
+    ).not.toBeChecked()
     fireEvent.click(screen.getByText('saveConversation'))
 
     await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(1))
@@ -114,7 +115,10 @@ describe('ConversationSection', () => {
     editor.unmount()
     render(<ConversationSection />)
     act(() => useAuthStore.getState().setTokens('rotated-token'))
-    for (const control of [...screen.getAllByRole('radio'), ...screen.getAllByRole('button')]) {
+    for (const control of [
+      ...screen.getAllByRole('radio'),
+      ...screen.getAllByRole('button'),
+    ]) {
       expect(control).toBeDisabled()
       fireEvent.click(control)
     }
@@ -188,36 +192,4 @@ describe('ConversationSection', () => {
       ).toBe(300)
     }
   )
-
-  it('preserves confirmed timings when an earlier billing /me read arrives last', async () => {
-    mockApiFetch.mockResolvedValueOnce(
-      Response.json({ detail: 'subscription_already_active' }, { status: 409 })
-    )
-    const finishRead = pendingResponse()
-    const checkout = createCheckout('monthly', new AbortController().signal)
-    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2))
-
-    render(<ConversationSection />)
-    const finishSave = pendingResponse()
-    fireEvent.click(screen.getByText('min15'))
-    fireEvent.click(screen.getByText('min5'))
-    fireEvent.click(screen.getByText('speechPauseSec2'))
-    fireEvent.click(screen.getByText('saveConversation'))
-    const timings = {
-      conversation_max_duration: 900,
-      conversation_inactivity_timeout: 300,
-      conversation_speech_pause: 2000,
-    }
-    await finishSave({ ...defaultUser, ...timings })
-    await finishRead({ ...defaultUser, subscription_status: 'active' })
-    await expect(checkout).resolves.toBeNull()
-    expect(useAuthStore.getState().user).toMatchObject({
-      ...timings,
-      subscription_status: 'active',
-    })
-
-    const current = useAuthStore.getState()
-    act(() => current.setUser(defaultUser, current.preferenceRevisions))
-    expect(useAuthStore.getState().user).toEqual(defaultUser)
-  })
 })

@@ -28,7 +28,6 @@ from app.services.grammar_practice_context import (
     serialize_grammar_context,
 )
 from app.services.grammar_voice_practice import load_grammar_voice_practice
-from app.services.quota_service import QuotaDecision
 from tests.conftest import make_study_plan
 
 
@@ -242,31 +241,6 @@ async def test_original_plan_full_context_and_existing_transcript_path(
         grammar_practice_session_id=session.id, conversation_id=conversation.id
     )
     assert len((await db_session.scalars(select(Conversation))).all()) == 2
-
-
-async def test_grammar_practice_preserves_voice_access_and_general_limits(
-    grammar_voice_session, voice_runtime, monkeypatch
-):
-    session, _ = grammar_voice_session
-    monkeypatch.setattr(
-        router,
-        "_check_voice_access",
-        AsyncMock(return_value=(False, False, None, 0, {"reason": "freemium_exhausted"})),
-    )
-    ws = await voice_runtime.start(grammar_practice_session_id=session.id)
-    assert ws.send_json.await_args.args[0]["code"] == "subscription_required"
-    voice_runtime.factory.assert_not_called()
-    voice_runtime.quotas.assert_not_awaited()
-    monkeypatch.setattr(
-        router, "_check_voice_access", AsyncMock(return_value=(True, False, None, 0, None))
-    )
-    voice_runtime.quotas.side_effect = None
-    voice_runtime.quotas.return_value = QuotaDecision(
-        0, "quota_exceeded_time", "Limit reached", 1008
-    )
-    ws = await voice_runtime.start(grammar_practice_session_id=session.id)
-    assert ws.send_json.await_args.args[0]["code"] == "quota_exceeded_time"
-    voice_runtime.factory.assert_not_called()
 
 
 async def test_word_save_retains_practice_plan_after_switch(

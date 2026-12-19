@@ -11,13 +11,16 @@ def _get_real_ip(request: Request) -> str:
     This header cannot be spoofed by clients because nginx overwrites it with
     the socket-level remote address.
     """
-    x_real_ip = request.headers.get("X-Real-IP")
+    x_real_ip = request.headers.get("X-Real-IP", "").strip()
     if x_real_ip:
         return x_real_ip
-    # Fallback: first IP in X-Forwarded-For (may be spoofable without trusted proxy)
-    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    # Proxies append the peer they saw, so the right-most X-Forwarded-For entry
+    # comes from the nearest proxy. The left-most entry is whatever the client
+    # sent and must never be trusted, or anyone could pick their own rate-limit key.
+    forwarded_for = [part.strip() for part in request.headers.get("X-Forwarded-For", "").split(",")]
+    forwarded_for = [part for part in forwarded_for if part]
     if forwarded_for:
-        return forwarded_for.split(",")[0].strip()
+        return forwarded_for[-1]
     return request.client.host if request.client else "unknown"
 
 

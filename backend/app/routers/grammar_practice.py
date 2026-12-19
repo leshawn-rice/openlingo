@@ -42,8 +42,6 @@ async def list_topics(
     result = {
         "study_plan_id": plan.id if plan else None,
         "target_language": language.target_language,
-        "quota": await practice.practice_quota(db, user.id),
-        "limited": practice.limited_access(user),
         "topics": [await practice.topic_summary(db, topic, target_language) for topic in topics],
         "total": await db.scalar(
             select(func.count()).select_from(GrammarPracticeTopic).where(*filters)
@@ -94,8 +92,6 @@ async def get_topic(
         "topic": await practice.topic_summary(db, topic, language.target_language),
         "study_plan_id": plan.id if plan else None,
         "target_language": language.target_language,
-        "quota": await practice.practice_quota(db, user.id),
-        "limited": practice.limited_access(user),
         "sessions": [practice.session_output(session) for session in sessions],
         "total": await db.scalar(
             select(func.count()).select_from(GrammarPracticeSession).where(*filters)

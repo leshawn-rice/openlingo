@@ -10,8 +10,6 @@ from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 
-from app.core.config import settings
-from app.data.grammar import get_grammar_topics
 from app.models.grammar_practice import (
     GrammarPracticeRequest,
     GrammarPracticeSession,
@@ -41,44 +39,10 @@ async def seed(sessions):
     return user, plan
 
 
-async def test_last_global_slot_is_reserved_once_across_topics(postgres_sessions, monkeypatch):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GRAMMAR_PRACTICE_DAILY", 1)
-    user, plan = await seed(postgres_sessions)
-    async with postgres_sessions() as db:
-        topics = [
-            await add_topic(db, user, plan, source.slug)
-            for source in get_grammar_topics(plan.target_language)[:2]
-        ]
-    barrier = asyncio.Barrier(2)
-
-    async def start(topic_id):
-        async with postgres_sessions() as db:
-            await db.execute(text("SET LOCAL lock_timeout = '5s'"))
-            owner = await db.get(User, user.id)
-            await barrier.wait()
-            try:
-                await practice.create_session(db, owner, topic_id, creation(plan))
-                return 202
-            except HTTPException as exc:
-                await db.rollback()
-                return exc.status_code
-
-    results = await asyncio.wait_for(
-        asyncio.gather(*(start(topic.id) for topic in topics)), timeout=15
-    )
-    assert sorted(results) == [202, 402]
-    async with postgres_sessions() as db:
-        assert await db.scalar(select(func.count()).select_from(GrammarPracticeRequest)) == 1
-        assert await db.scalar(select(func.count()).select_from(GrammarPracticeSession)) == 1
-        assert (await practice.practice_quota(db, user.id))["remaining"] == 0
-
-
 @pytest.mark.parametrize("conflict", [False, True])
 async def test_concurrent_last_answer_is_atomic_idempotent_and_never_xp(
     postgres_sessions, monkeypatch, conflict
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     user, plan = await seed(postgres_sessions)
     async with postgres_sessions() as db:
         session = await ready_practice(db, user, plan)
@@ -120,7 +84,6 @@ async def test_concurrent_last_answer_is_atomic_idempotent_and_never_xp(
 async def test_concurrent_creations_preserve_one_uuid_and_do_not_alias(
     postgres_sessions, monkeypatch
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     user, plan = await seed(postgres_sessions)
     async with postgres_sessions() as db:
         topic = await add_topic(db, user, plan)
@@ -146,7 +109,6 @@ async def test_concurrent_creations_preserve_one_uuid_and_do_not_alias(
 
 
 async def test_waiting_creation_rechecks_plan_after_replacement(postgres_sessions, monkeypatch):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     user, plan = await seed(postgres_sessions)
     async with postgres_sessions() as db:
         topic = await add_topic(db, user, plan)
@@ -200,7 +162,6 @@ async def test_waiting_creation_rechecks_plan_after_replacement(postgres_session
 async def test_deleted_language_preserves_consumption_and_request_tombstone(
     postgres_sessions, monkeypatch
 ):
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     user, plan = await seed(postgres_sessions)
     async with postgres_sessions() as db:
         session = await ready_practice(db, user, plan)
@@ -213,9 +174,6 @@ async def test_deleted_language_preserves_consumption_and_request_tombstone(
         assert await db.get(GrammarPracticeTopic, topic_id) is None
         request = await db.get(GrammarPracticeRequest, session_id)
         assert request.session_id is None and request.status == "consumed"
-        assert (await practice.practice_quota(db, user.id))[
-            "remaining"
-        ] == settings.FREEMIUM_GRAMMAR_PRACTICE_DAILY - 1
         owner = await db.get(User, user.id)
         with pytest.raises(HTTPException) as exc:
             await practice.create_session(db, owner, topic_id, creation(plan, session_id))
@@ -241,7 +199,6 @@ async def test_migration_recreates_tables_and_cascade_contract(postgres_sessions
         )
         await connection.run_sync(migrate)
     # ORM inserts against the migrated schema also exercise default/nullability compatibility.
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     user, plan = await seed(postgres_sessions)
     async with postgres_sessions() as db:
         session = await ready_practice(db, user, plan)

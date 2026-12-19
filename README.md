@@ -1,25 +1,24 @@
 <div align="center">
 
-# FreeLingo
+# OpenLingo
 
-[![Hosted](https://img.shields.io/badge/hosted%20service-available-green?style=flat-square)](https://freelingo.app)
 [![License](https://img.shields.io/badge/license-AGPL%20v3-blue?style=flat-square)](LICENSE)
 ![Next.js](https://img.shields.io/badge/next.js-16-black?style=flat-square)
 ![Python](https://img.shields.io/badge/python-3.14-blue?style=flat-square)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-yes-orange?style=flat-square)](#quick-start)
 ![Version](https://img.shields.io/badge/version-1.14.65-brightgreen?style=flat-square)
 
-<img src="assets/logo_large.png" alt="FreeLingo — language learning with Lingu, your voice conversation partner" width="900" />
+<img src="assets/logo_large.png" alt="OpenLingo — language learning with Lingu, your voice conversation partner" width="900" />
 
 **Structured learning. Everyday practice. Conversations with Lingu.**
 
-[Try FreeLingo Cloud](https://freelingo.app) · [Self-host](#quick-start) · [Development](DEVELOPMENT.md) · [Sponsor](https://github.com/sponsors/artcc)
+[Self-host](#quick-start) · [Run locally](RUNNING_LOCALLY.md) · [Development](DEVELOPMENT.md)
 
 </div>
 
 ## Overview
 
-FreeLingo is an open-source language learning platform with a structured A1–C2 curriculum and an AI
+OpenLingo is an open-source language learning platform with a structured A1–C2 curriculum and an AI
 tutor, **Lingu**. Use the managed service or run the application on your own infrastructure.
 
 1. **Find your starting point.** Take the adaptive placement quiz or start at A1 as a beginner.
@@ -45,41 +44,21 @@ Alongside the plan:
   with Lingu at your study plan's language and level.
 - **Learn through games:** [Error Detective, Sentence Order, and Vocabulary Pairs](specs/games.instructions.md).
   Review completed lessons, prepare familiar foundations for the next lesson, or practise at your
-  plan's level. Sessions are saved for later, with language-specific history and plan-owned XP;
-  freemium access uses a shared daily game quota.
+  plan's level. Sessions are saved for later, with language-specific history and plan-owned XP.
 - **See your progress:** XP, streaks, skill scores, unit competencies, and end-of-level tests.
   The dashboard highlights today's XP, seven days of activity, and plan progress. Rewards recognise
   lessons, reviews, meaningful tutor participation, and unit/level completion; activity uses UTC dates.
 - **Learn multiple languages:** keep separate plans, progress, flashcards, and learning attempts for
-  each study language. Account settings, subscription, quotas, and tutor memories remain global.
+  each study language. Account settings, quotas, and tutor memories remain global.
 
-[Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#operational-notes) · [Speech setup](#configuring-tts--stt)
+[About this fork](#about-this-fork) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#operational-notes) · [Speech setup](#configuring-tts--stt)
 
-## Hosted service
+## About this fork
 
-> **FreeLingo Cloud — start learning without managing a server.**
->
-> Visit **[freelingo.app](https://freelingo.app)** for the managed service, with a free plan and paid
-> subscriptions. No Docker, GPU, or server maintenance required from the learner.
-
-The hosted instance is operated by the FreeLingo team. **Self-hosting remains free and open source**
-under AGPL-3.0; you manage your deployment and its infrastructure/provider costs. Accounts and progress
-belong to each installation.
-
-## For businesses
-
-Need FreeLingo for your team or organisation?
-
-- **Private / on-premise deployment:** run FreeLingo on your infrastructure and control configuration,
-  storage, and provider selection.
-- **Dedicated managed instance:** setup, hosting, maintenance, and updates for your organisation in a
-  dedicated environment.
-- **Commercial licence:** deploy a customised or white-labelled version under separately agreed terms.
-  See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md).
-
-[Get in touch](https://freelingo.app) via the contact form to discuss your requirements.
-
-Support continued development through [**GitHub Sponsors**](https://github.com/sponsors/artcc).
+OpenLingo is a community fork of [FreeLingo](https://github.com/artcc/freelingo). It is meant to be
+hosted for free: all features are available to every account, with no subscriptions, trials, or
+paywalls. **Self-hosting remains free and open source** under AGPL-3.0; you manage your deployment
+and its infrastructure/provider costs. Accounts and progress belong to each installation.
 
 ## Architecture
 
@@ -105,7 +84,7 @@ See [the architecture specification](specs/architecture.instructions.md) for sys
 <summary><strong>Browse the project structure</strong></summary>
 
 ```text
-freelingo/
+openlingo/
 ├── assets/                          # Logos and static assets
 ├── backend/                         # FastAPI (Python)
 ├── blender/                         # Lingu source model and animations
@@ -117,14 +96,13 @@ freelingo/
 ├── specs/                           # Specification files
 ├── AGENTS.md                        # AI assistant instructions
 ├── CHANGELOG.md                     # Version history
-├── CODE_OF_CONDUCT.md               # Community guidelines
-├── COMMERCIAL_LICENSE.md            # Commercial licence terms
 ├── CONTRIBUTING.md                  # Contribution guidelines
-├── CONTRIBUTOR_LICENSE_AGREEMENT.md # CLA for contributors
 ├── DEVELOPMENT.md                   # Local development setup
 ├── docker-compose.yml               # Production deployment
 ├── docker-compose.dev.yml           # Development deployment
-├── LICENSE                          # AGPL-3.0 licence
+├── LICENSE                          # AGPL-3.0 licence (the combined work)
+├── LICENSES/                        # Licence texts (REUSE)
+├── REUSE.toml                       # Per-file licensing metadata (REUSE)
 ├── README.md                        # This file
 └── run-dev.sh                       # Development helper script
 ```
@@ -157,8 +135,16 @@ Choose **[Docker Compose](#option-a--git-clone--docker-compose)** for a command-
 
 **Before deploying with Compose or Portainer:**
 
-- Review `ALLOW_REGISTRATION` and `FIRST_USER_IS_ADMIN`. If the first registered user should become
-  the administrator, keep the installation private until you have registered that account.
+- Review `ALLOW_REGISTRATION`. Registration never grants administrator access; after the stack is
+  up, create the first administrator from the server (the password is prompted, never passed as
+  an argument):
+
+  ```bash
+  docker compose exec backend python -m app.cli create-admin --username <name> --email <email>
+  ```
+
+  `promote <username>` and `demote <username>` change the role of existing accounts; the last
+  administrator cannot be demoted.
 - Choose your [speech providers](#configuring-tts--stt). If you use cloud TTS, remove `kokoro` from
   your deployment Compose file; if you use cloud STT, remove `whisper`. Provider variables alone
   do not disable either service or its GPU reservation.
@@ -168,8 +154,8 @@ Choose **[Docker Compose](#option-a--git-clone--docker-compose)** for a command-
 **1. Clone and configure**
 
 ```bash
-git clone https://github.com/artcc/freelingo.git
-cd freelingo
+git clone https://github.com/leshawn-rice/openlingo.git
+cd openlingo
 cp .env.example .env
 ```
 
@@ -223,7 +209,7 @@ Production microphone access requires the HTTPS setup described below.
 
 - OpenAI LLM requests use the **Responses API**, with the model selected by `OPENAI_MODEL`.
   The selected model and endpoint must support Responses; a Chat Completions-only gateway is
-  insufficient. FreeLingo manages conversation context and sends `store=false`.
+  insufficient. OpenLingo manages conversation context and sends `store=false`.
 - Optional `OPENAI_REASONING_EFFORT` applies to OpenAI chat, memory-tool turns, and content generation.
   Leave it empty for the model default. Values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
   and `max`, subject to model support; there are no model-specific overrides.
@@ -236,19 +222,14 @@ See the [service contracts](specs/services.instructions.md) for provider behavio
 
 ### Limits and access
 
-Conversation, token, freemium, and trial limits are configurable in [.env.example](.env.example).
-See [subscriptions and quotas](specs/subscriptions-freemium.instructions.md) for scope
-and access rules.
-
-Web subscriptions use Stripe Checkout. Optional `REVENUECAT_ENABLED=true` synchronizes a shared
-Premium entitlement through RevenueCat while retaining Stripe payments and the existing web interface.
-It requires `STRIPE_ENABLED=true`, provider credentials, webhook configuration, and importing existing
-subscriptions before activation. See the [RevenueCat setup and operating contract](specs/subscriptions-freemium.instructions.md#revenuecat-configuration-and-operation)
-and [.env.example](.env.example).
+Every feature is available to every account; there are no paid plans, trials, or paywalls.
+Per-user conversation and token limits protect the operator's provider costs. Their defaults are
+configurable in [.env.example](.env.example), and administrators can override them per user. See
+[quotas and maintenance](specs/quotas-maintenance.instructions.md) for scope and rules.
 
 ### Study languages
 
-FreeLingo includes 20 study-language variants. You can learn one or several of the languages enabled
+OpenLingo includes 20 study-language variants. You can learn one or several of the languages enabled
 on your installation. Each has its own A1–C2 curriculum, placement test, grammar reference, vocabulary
 and phrasebook.
 
@@ -334,7 +315,7 @@ TTS_PROVIDER=local
 STT_PROVIDER=local
 ```
 
-`TTS_VOICE` selects the Kokoro voice. FreeLingo does not automatically select a Kokoro voice from
+`TTS_VOICE` selects the Kokoro voice. OpenLingo does not automatically select a Kokoro voice from
 the study language. OpenAI TTS supports the language-aware pronunciation guidance described in the
 [speech specification](specs/speech-services.instructions.md).
 
@@ -377,6 +358,8 @@ provider contracts.
 
 ## Development
 
+For a quick local run on Linux or WSL, see [RUNNING_LOCALLY.md](RUNNING_LOCALLY.md).
+To pull in upstream FreeLingo changes, see [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).
 See [DEVELOPMENT.md](DEVELOPMENT.md) for the repository-local toolchain and validation workflow on
 macOS and glibc-based Linux. It covers setup, focused tests, static checks, and environment recreation.
 
@@ -385,18 +368,23 @@ macOS and glibc-based Linux. It covers setup, focused tests, static checks, and 
 Bug reports, feature suggestions, documentation improvements, and code contributions are welcome.
 
 - [Contribution guide](CONTRIBUTING.md) — read before opening an issue or pull request.
-- [Code of conduct](CODE_OF_CONDUCT.md) — community expectations.
-
-By opening a pull request you accept the [Contributor License Agreement](CONTRIBUTOR_LICENSE_AGREEMENT.md).
 
 ## License
 
-Distributed under the [GNU Affero General Public License v3](LICENSE).
+OpenLingo is a fork of [FreeLingo](https://github.com/artcc/freelingo), forked at upstream commit
+`00f83501`.
 
-Organisations that need to deploy FreeLingo without the AGPL's copyleft obligations can obtain a
-**commercial licence**. See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) or
-[get in touch](https://freelingo.app) via the contact form.
+- The work as a whole is distributed under the [GNU Affero General Public License v3](LICENSE).
+  If you run a modified version as a network service, you must offer its users the corresponding
+  source code (AGPL-3.0 §13).
+- Changes and additions made by OpenLingo contributors after the fork are also available under the
+  [MIT License](LICENSES/MIT.txt). That grant covers only the fork's own changes. Upstream FreeLingo code
+  stays under AGPL-3.0, so any file that contains upstream code is still bound by the AGPL as a whole.
 
-## Author
+Per-file licensing follows the [REUSE specification](https://reuse.software/): see `REUSE.toml`
+and `LICENSES/`. Vendored ONNX Runtime, vad-web, and Silero VAD files keep their own licenses.
 
-© 2026 **Arturo Carretero Calvo** · [@artcc](https://github.com/artcc)
+## Authors
+
+- Original FreeLingo project © 2026 **Arturo Carretero Calvo** · [@artcc](https://github.com/artcc)
+- OpenLingo fork changes © 2026 Leshawn Rice and the OpenLingo contributors

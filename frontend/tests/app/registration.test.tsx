@@ -252,7 +252,7 @@ describe('registration availability', () => {
   })
 
   it.each([null, 'monthly', 'yearly', 'https://example.com', 'unknown'])(
-    'preserves public registration and onboarding plan=%s',
+    'ignores a legacy plan=%s during public registration and onboarding',
     async (plan) => {
       vi.mocked(fetch).mockResolvedValueOnce(configResponse(true))
       if (plan) searchParams.set('plan', plan)
@@ -270,11 +270,7 @@ describe('registration availability', () => {
         'invite_token'
       )
       expect(useAuthStore.getState().accessToken).toBe('new-token')
-      expect(push).toHaveBeenCalledWith(
-        plan === 'monthly' || plan === 'yearly'
-          ? `/onboarding?plan=${plan}`
-          : '/onboarding'
-      )
+      expect(push).toHaveBeenCalledWith('/onboarding')
     }
   )
 
@@ -355,7 +351,7 @@ describe('registration availability', () => {
   })
 
   it.each(['monthly', 'yearly'])(
-    'preserves plan=%s and the invite across signup links without copying other parameters',
+    'drops legacy plan=%s and keeps only the invite across signup links',
     async (plan) => {
       searchParams.set('plan', plan)
       searchParams.set('invite', 'token+with/symbols')
@@ -365,43 +361,39 @@ describe('registration availability', () => {
       await waitFor(() => expect(useConfigStore.getState().loaded).toBe(true))
       expect(
         screen.getByRole('link', { name: 'auth.register.login' })
-      ).toHaveAttribute(
-        'href',
-        `/login?plan=${plan}&invite=token%2Bwith%2Fsymbols`
-      )
+      ).toHaveAttribute('href', '/login?invite=token%2Bwith%2Fsymbols')
       for (const page of ['terms', 'privacy']) {
         expect(
           screen.getByRole('link', { name: `auth.register.${page}Link` })
         ).toHaveAttribute(
           'href',
-          `/${page}?from=register&plan=${plan}&invite=token%2Bwith%2Fsymbols`
+          `/${page}?from=register&invite=token%2Bwith%2Fsymbols`
         )
       }
     }
   )
 
-  it('keeps the selected plan when closed signup sends visitors to login', async () => {
+  it('sends visitors to login when signup is closed', async () => {
     searchParams.set('plan', 'yearly')
     render(<RegisterPage />)
     expect(
       await screen.findByRole('link', { name: 'auth.register.login' })
-    ).toHaveAttribute('href', '/login?plan=yearly')
+    ).toHaveAttribute('href', '/login')
   })
 
-  it('keeps invited signup accessible from login with its selected plan', async () => {
+  it('keeps invited signup accessible from login', async () => {
     searchParams.set('invite', 'invite-token')
     searchParams.set('plan', 'monthly')
     render(<LoginPage />)
     await waitFor(() => expect(useConfigStore.getState().loaded).toBe(true))
     expect(
       screen.getByRole('link', { name: 'auth.login.register' })
-    ).toHaveAttribute('href', '/register?plan=monthly&invite=invite-token')
+    ).toHaveAttribute('href', '/register?invite=invite-token')
   })
 
   it.each([
-    ['?plan=monthly&from=account#privacy', [], '/settings/plan?plan=monthly'],
-    ['?plan=yearly', [], '/settings/plan?plan=yearly'],
-    ['?plan=yearly&from=account#privacy', null, '/onboarding?plan=yearly'],
+    ['?plan=monthly&from=account#privacy', [], '/settings/account#privacy'],
+    ['?plan=yearly', [], '/dashboard'],
     ['?plan=https://example.com', [], '/dashboard'],
     ['?from=account#privacy', [], '/settings/account#privacy'],
     ['?from=account#memories', [], '/settings/account#memories'],
@@ -474,8 +466,8 @@ describe('registration availability', () => {
   )
 
   it.each([
-    [[], '/settings/plan?plan=monthly'],
-    [null, '/onboarding?plan=monthly'],
+    [[], '/dashboard'],
+    [null, '/onboarding'],
   ])(
     'waits for a successful profile retry before routing with goals=%s',
     async (goals, destination) => {
@@ -630,7 +622,7 @@ describe.each([
   })
 
   it.each(['monthly', 'yearly', 'https://example.com'])(
-    'preserves only a whitelisted plan=%s with the invite in legal navigation',
+    'drops legacy plan=%s and keeps the invite in legal navigation',
     async (plan) => {
       searchParams.set('from', 'register')
       searchParams.set('plan', plan)
@@ -639,8 +631,7 @@ describe.each([
       searchParams.set('token', 'must-not-propagate')
       render(<Page />)
       await waitFor(() => expect(useConfigStore.getState().loaded).toBe(true))
-      const planQuery =
-        plan === 'monthly' || plan === 'yearly' ? `plan=${plan}&` : ''
+      const planQuery = ''
       expect(
         screen.getByRole('link', { name: `legal.${page}.linkBack` })
       ).toHaveAttribute(
@@ -658,13 +649,13 @@ describe.each([
     }
   )
 
-  it('preserves the selected plan when returning to closed registration via login', async () => {
+  it('returns to closed registration via login', async () => {
     searchParams.set('from', 'register')
     searchParams.set('plan', 'yearly')
     render(<Page />)
     await waitFor(() => expect(useConfigStore.getState().loaded).toBe(true))
     expect(
       screen.getByRole('link', { name: 'auth.register.login' })
-    ).toHaveAttribute('href', '/login?plan=yearly')
+    ).toHaveAttribute('href', '/login')
   })
 })

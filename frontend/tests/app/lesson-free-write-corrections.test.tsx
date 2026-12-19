@@ -26,12 +26,6 @@ vi.mock('@/lib/api', () => ({ apiFetch: mocks.apiFetch }))
 vi.mock('@/data/grammar', () => ({
   getGrammarTopics: () => Promise.resolve([]),
 }))
-vi.mock('@/components/billing/PaywallBanner', () => ({
-  PaywallBanner: () => null,
-}))
-vi.mock('@/components/billing/FreemiumQuotaBanner', () => ({
-  FreemiumQuotaBanner: () => null,
-}))
 vi.mock('@/components/ui/AudioPlayer', () => ({ AudioPlayer: () => null }))
 vi.mock('@/components/ui/VoiceRecorder', () => ({
   VoiceRecorder: () => null,
@@ -62,7 +56,6 @@ import LessonPage from '@/app/(app)/lesson/[id]/page'
 import { getLanguageByCode } from '@/lib/target-languages'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
 import { useLanguageStore } from '@/store/language'
 import { useProgressStore } from '@/store/progress'
 
@@ -185,7 +178,6 @@ describe('LessonPage exercise feedback and corrections', () => {
     mocks.apiFetch.mockReset()
     useAuthStore.setState(useAuthStore.getInitialState(), true)
     useConfigStore.setState(useConfigStore.getInitialState(), true)
-    useFreemiumStore.setState(useFreemiumStore.getInitialState(), true)
     useLanguageStore.setState(
       {
         ...useLanguageStore.getInitialState(),
@@ -201,7 +193,6 @@ describe('LessonPage exercise feedback and corrections', () => {
       displayName: 'Learner',
       native_language: 'en',
       role: 'user',
-      subscription_status: 'active',
       conversation_max_duration: 300,
       conversation_inactivity_timeout: 30,
     })

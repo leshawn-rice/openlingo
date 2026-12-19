@@ -4,7 +4,6 @@ import { ConversationSection } from '@/components/settings/ConversationSection'
 import { MarketingEmailSection } from '@/components/settings/MarketingEmailSection'
 import { ProfileSection } from '@/components/settings/ProfileSection'
 import { apiFetch } from '@/lib/api'
-import { createCheckout } from '@/lib/billing'
 import { mapUser } from '@/lib/mappers'
 import { useAuthStore } from '@/store/auth'
 
@@ -130,23 +129,6 @@ describe('marketing email settings', () => {
       expect(useAuthStore.getState().user?.marketing_email_opt_in).toBe(true)
     }
   )
-
-  it('keeps a confirmed opt-out when a billing profile refresh arrives late', async () => {
-    render(<MarketingEmailSection />)
-    vi.mocked(apiFetch).mockResolvedValueOnce(
-      Response.json({ detail: 'subscription_already_active' }, { status: 409 })
-    )
-    const finishBilling = pendingResponse()
-    const checkout = createCheckout('monthly', new AbortController().signal)
-    await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
-    const finishMarketing = pendingResponse()
-    fireEvent.click(checkbox())
-    await finishMarketing({ ...profile, marketing_email_opt_in: false })
-    await finishBilling({ ...profile, subscription_status: 'active' })
-    await expect(checkout).resolves.toBeNull()
-    expect(checkbox()).not.toBeChecked()
-    expect(useAuthStore.getState().user?.subscription_status).toBe('active')
-  })
 
   it('keeps the confirmed value on an explicit rejection without reloading', async () => {
     const finish = pendingResponse()

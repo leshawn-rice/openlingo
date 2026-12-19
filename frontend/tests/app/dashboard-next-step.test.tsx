@@ -34,9 +34,6 @@ vi.mock('@/components/whats-new/WhatsNew', () => ({ default: () => null }))
 vi.mock('@/components/dashboard/DashboardAnnouncement', () => ({
   DashboardAnnouncement: () => null,
 }))
-vi.mock('@/components/settings/BillingSection', () => ({
-  BillingSection: () => null,
-}))
 
 import DashboardPage from '@/app/(app)/dashboard/page'
 import { useLanguageStore } from '@/store/language'

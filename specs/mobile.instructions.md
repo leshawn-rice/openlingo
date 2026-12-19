@@ -1,6 +1,6 @@
 ---
-description: "FreeLingo web integration with native apps: localized legal documents and Apple Associated Domains."
-applyTo: "frontend/src/app/app/legal/**, frontend/src/app/.well-known/apple-app-site-association/**, frontend/src/middleware.ts, frontend/src/i18n/catalog.ts, messages/*.json, backend/app/services/email_service.py"
+description: "OpenLingo web integration with native apps: localized legal documents and email links."
+applyTo: "frontend/src/app/app/legal/**, frontend/src/middleware.ts, frontend/src/i18n/catalog.ts, messages/*.json, backend/app/services/email_service.py"
 ---
 
 # Mobile app integration
@@ -15,7 +15,7 @@ The frontend serves two public HTML documents per interface language:
 - `/app/legal/{locale}/terms` — terms of service.
 - `/app/legal/{locale}/privacy` — privacy policy.
 
-For example, `https://freelingo.app/app/legal/es/privacy` always serves the Spanish privacy
+For example, `https://openlingo.app/app/legal/es/privacy` always serves the Spanish privacy
 policy. The app chooses its **interface language**, independently of the learner's native
 or study language, and uses English when its interface language is unavailable. Use the
 exact identifiers in `SUPPORTED_LOCALES` (`frontend/src/lib/locales.ts`), including `zh-Hans`
@@ -39,46 +39,16 @@ The app documents are `noindex, nofollow` and stay out of the sitemap. `/terms` 
 remain the public web pages with their own navigation. Legal URLs are ordinary HTTPS links,
 not Universal Links.
 
-## Apple Associated Domains
+## Email links
 
-Each FreeLingo host serves `/.well-known/apple-app-site-association` directly over HTTPS.
-The static Route Handler at `frontend/src/app/.well-known/apple-app-site-association/route.ts`
-returns HTTP 200 and `application/json`, without authentication, locale cookies or redirects.
-The file has no `.json` extension. Serve it on the origin of the email links, not on the
-separate project site.
-
-Both hosts use the same application identifier, `Q4X55987WE.com.artcc.freelingo-ios`
-(Apple team ID and bundle ID), in `applinks.details[].appIDs` for Universal Links and
-`webcredentials.apps` for Password AutoFill. The Associated Domains entries are:
-
-- Release: `applinks:freelingo.app` and `webcredentials:freelingo.app`.
-- Debug: `applinks:freelingo.homelab.arturocarreterocalvo.com?mode=developer` and
-  `webcredentials:freelingo.homelab.arturocarreterocalvo.com?mode=developer`.
-
-Universal Links cover four email destinations relative to `APP_BASE_URL`:
-
-- `/dashboard` is the welcome email’s link to the learner’s home.
-- `/reset-password?token=…` requires a nonempty password reset token (`?*`).
-- `/settings/account#privacy` opens marketing preferences. Match the `privacy` fragment
-  specifically. Following this link does not change consent.
-- `/verify-email?token=…` requires a nonempty email verification token (`?*`).
-
-Set `APP_BASE_URL` to the matching HTTPS origin without a trailing slash. `?mode=developer`
-belongs only in the Debug entries, never in the association URL, email links or
-`APP_BASE_URL`.
-
-For password reset and verification, the app checks the build host, HTTPS scheme, exact
-path and a single UUID token. The backend decides validity and expiry. The corresponding web page
-remains the fallback when the app is absent or the operating system opens the browser.
-Do not log tokens or include real email links in fixtures.
+This installation does not serve `/.well-known/apple-app-site-association`, so no native app is
+associated with its domain and email links open in the browser. The association served by upstream
+OpenLingo named the upstream author's iOS app; publishing it from another domain would let that app
+claim this domain's Universal Links and Password AutoFill credentials. Add an association only for
+an app you control.
 
 `GET /api/auth/verify-email?token=…` requires no session. It verifies the account identified
 by the token, consumes the token on success and does not sign the user in or switch accounts.
 An expired or previously consumed token returns HTTP 400. To request a new link, the signed-in
 user calls `POST /api/auth/resend-verification` for their own account. This is not a Universal
 Link. If the account is already verified, the backend returns success without sending email.
-
-The private homelab requires LAN or VPN access. Debug uses Apple's developer mode to fetch
-the association directly instead of through the public CDN. On a physical device, enable
-Developer Mode and Associated Domains Development and install a development-signed build
-from Xcode. A successful JSON response alone does not establish that iOS opens the app.

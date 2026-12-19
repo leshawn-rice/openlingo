@@ -6,14 +6,12 @@ import { VoiceRecorder as VoiceRecorderComponent } from '@/components/ui/VoiceRe
 const TEST_STUDY_PLAN_ID = 42
 
 function VoiceRecorder(
-  props: Omit<React.ComponentProps<typeof VoiceRecorderComponent>, 'studyPlanId'>
+  props: Omit<
+    React.ComponentProps<typeof VoiceRecorderComponent>,
+    'studyPlanId'
+  >
 ) {
-  return (
-    <VoiceRecorderComponent
-      studyPlanId={TEST_STUDY_PLAN_ID}
-      {...props}
-    />
-  )
+  return <VoiceRecorderComponent studyPlanId={TEST_STUDY_PLAN_ID} {...props} />
 }
 
 const { mockApiFetch } = vi.hoisted(() => ({

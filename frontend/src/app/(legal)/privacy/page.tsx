@@ -6,7 +6,7 @@ import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 import { useSearchParams } from 'next/navigation'
 import { useConfigStore } from '@/store/config'
-import { checkoutNavigationHref } from '@/lib/checkout-navigation'
+import { authNavigationHref } from '@/lib/auth-navigation'
 
 export default function PrivacyPage() {
   const t = useTranslations('legal.privacy')
@@ -16,7 +16,6 @@ export default function PrivacyPage() {
   const loadConfig = useConfigStore((s) => s.load)
   const tRegister = useTranslations('auth.register')
   const invite = searchParams.get('invite')
-  const selectedPlan = searchParams.get('plan')
   const from = searchParams.get('from')
   const isFromSettings = from === 'settings'
   const isFromRegister = from === 'register'
@@ -28,9 +27,8 @@ export default function PrivacyPage() {
   const backHref = isFromSettings
     ? '/settings/account#privacy'
     : isFromRegister
-      ? checkoutNavigationHref(
+      ? authNavigationHref(
           allowRegistration || invite ? '/register' : '/login',
-          selectedPlan,
           invite
         )
       : isFromLanding
@@ -46,7 +44,7 @@ export default function PrivacyPage() {
   const termsHref = isFromSettings
     ? '/terms?from=settings'
     : isFromRegister
-      ? checkoutNavigationHref('/terms', selectedPlan, invite)
+      ? authNavigationHref('/terms', invite)
       : isFromLanding
         ? '/terms?from=landing'
         : '/terms'
@@ -78,14 +76,14 @@ export default function PrivacyPage() {
         <Link href="/">
           <Image
             src="/logo.png"
-            alt="FreeLingo"
+            alt="OpenLingo"
             width={48}
             height={48}
             className="mb-3"
           />
         </Link>
         <p className="text-fl-fg font-code text-xl font-bold tracking-widest uppercase">
-          FreeLingo
+          OpenLingo
         </p>
         <p className="text-fl-caption text-fl-muted-2 mt-1 font-mono tracking-widest uppercase">
           {tCommon('tagline')}

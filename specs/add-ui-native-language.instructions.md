@@ -116,7 +116,7 @@ arguments, and supported rich-text tags.
 
 Cover the whole product, including public landing/FAQ, legal pages and metadata, cookies, contact,
 authentication, onboarding, learning controls, errors, loading/retry/empty states, settings,
-billing, administration, accessible descriptions, tour, and current What's New entries. Do not
+administration, accessible descriptions, tour, and current What's New entries. Do not
 translate only the learner dashboard.
 
 For every new selectable UI/native code:
@@ -208,7 +208,7 @@ flush all language caches, or promise immediate conversion of existing content. 
 scope includes retranslation, define it separately, including provenance, concurrency, cost, and
 authorization for any persistent data rewrite.
 
-### Emails and reporting
+### Emails
 
 In `backend/app/services/email_service.py`, complete all seven catalogs:
 `_VERIFY_I18N`, `_RESET_I18N`, `_WELCOME_I18N`, `_DELETION_I18N`, `_CONTACT_I18N`,
@@ -221,12 +221,6 @@ templates, including document title, `lang`, escaping, and direction.
 
 Resolve both content and HTML language from the catalog for that message type, including its fallback.
 Verify them together for every template. Email links do not currently carry a locale override.
-
-Review `_COUNTRY_ESTIMATES` in `backend/app/services/revenuecat_service.py` when adding a native
-language. Follow `subscriptions-freemium.instructions.md`: this is optional reporting metadata, not
-verified residence. Explicitly choose a justified mapping or the existing empty estimate; do not
-invent a country just to fill the dictionary. Both `zh-Hans` and `zh-Hant` leave the estimate and
-its source empty: neither writing system identifies a country of residence.
 
 ## 7. Complete interface announcements and speech
 
@@ -360,7 +354,6 @@ Before editing documentation, identify the exact affected files and obtain appro
   `voice-conversation.instructions.md`: affected speech, email, and title behavior.
 - `seo.instructions.md`, `public-site.instructions.md`, `whats-new.instructions.md`, and
   `version.md`: any current locale inventories or statements affected by an addition.
-- `subscriptions-freemium.instructions.md`: changes to the country-estimate convention.
 
 Update prompts, learning-domain, testing, Docker, README, or other specifications only when their
 contracts or project summaries change. Testing documentation does not need an inventory of every

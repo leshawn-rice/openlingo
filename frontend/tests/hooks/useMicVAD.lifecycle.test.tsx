@@ -71,21 +71,33 @@ beforeEach(() => {
   addWorkletModule.mockReset().mockResolvedValue(undefined)
   connectSource.mockClear()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    throw new Error('VAD lifecycle tests must not fetch model or WASM assets')
-  }))
-  vi.stubGlobal('AudioContext', class {
-    audioWorklet = { addModule: addWorkletModule }
-    close = closeAudio
-  })
-  vi.stubGlobal('AudioWorkletNode', class {
-    port = { postMessage: vi.fn(), onmessage: null }
-    disconnect = vi.fn()
-  })
-  vi.stubGlobal('MediaStreamAudioSourceNode', class {
-    connect = connectSource
-    disconnect = vi.fn()
-  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new Error('VAD lifecycle tests must not fetch model or WASM assets')
+    })
+  )
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      audioWorklet = { addModule: addWorkletModule }
+      close = closeAudio
+    }
+  )
+  vi.stubGlobal(
+    'AudioWorkletNode',
+    class {
+      port = { postMessage: vi.fn(), onmessage: null }
+      disconnect = vi.fn()
+    }
+  )
+  vi.stubGlobal(
+    'MediaStreamAudioSourceNode',
+    class {
+      connect = connectSource
+      disconnect = vi.fn()
+    }
+  )
 
   vi.spyOn(Silero, 'new').mockImplementation(async () => model())
   const createVAD = MicVAD.new
@@ -124,7 +136,8 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
     vi.mocked(Silero.new).mockResolvedValueOnce(loadedModel)
     const firstMic = microphone()
     const secondMic = microphone()
-    const getStream = vi.fn()
+    const getStream = vi
+      .fn()
       .mockResolvedValueOnce(firstMic.stream)
       .mockResolvedValueOnce(secondMic.stream)
     const { result, unmount } = renderHook(() => useMicVAD(options(getStream)))
@@ -133,20 +146,28 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
     expect(result.current.errored).toBe(false)
     expect(getStream).not.toHaveBeenCalled()
 
-    await act(async () => { await result.current.start() })
+    await act(async () => {
+      await result.current.start()
+    })
     expect(result.current.listening).toBe(true)
     expect(getStream).toHaveBeenCalledTimes(1)
 
-    await act(async () => { await result.current.pause() })
+    await act(async () => {
+      await result.current.pause()
+    })
     expect(result.current.listening).toBe(false)
     expect(firstMic.stop).toHaveBeenCalledTimes(1)
     expect(loadedModel.release).not.toHaveBeenCalled()
 
-    await act(async () => { await result.current.start() })
+    await act(async () => {
+      await result.current.start()
+    })
     expect(result.current.listening).toBe(true)
     expect(getStream).toHaveBeenCalledTimes(2)
 
-    await act(async () => { unmount() })
+    await act(async () => {
+      unmount()
+    })
     expect(secondMic.stop).toHaveBeenCalledTimes(1)
     expect(loadedModel.release).toHaveBeenCalledTimes(1)
     expect(closeAudio).toHaveBeenCalledTimes(1)
@@ -170,13 +191,21 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
       expect(Silero.new).toHaveBeenCalledTimes(2)
       expect(result.current.loading).toBe(true)
       if (order === 'canceled-first') {
-        await act(async () => { canceled.resolve(canceledModel) })
-        await act(async () => { current.resolve(currentModel) })
+        await act(async () => {
+          canceled.resolve(canceledModel)
+        })
+        await act(async () => {
+          current.resolve(currentModel)
+        })
       } else {
-        await act(async () => { current.resolve(currentModel) })
+        await act(async () => {
+          current.resolve(currentModel)
+        })
         expect(result.current.loading).toBe(false)
         expect(result.current.errored).toBe(false)
-        await act(async () => { canceled.resolve(canceledModel) })
+        await act(async () => {
+          canceled.resolve(canceledModel)
+        })
       }
 
       expect(getStream).not.toHaveBeenCalled()
@@ -185,7 +214,9 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
       expect(canceledModel.release).toHaveBeenCalledTimes(1)
       expect(currentModel.release).not.toHaveBeenCalled()
 
-      await act(async () => { await result.current.start() })
+      await act(async () => {
+        await result.current.start()
+      })
       expect(result.current.listening).toBe(true)
       expect(getStream).toHaveBeenCalledTimes(1)
     }
@@ -215,10 +246,14 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
       const loadedModel = model()
       vi.mocked(Silero.new).mockReturnValueOnce(pending.promise)
       const getStream = vi.fn(async () => microphone().stream)
-      const { result, unmount } = renderHook(() => useMicVAD(options(getStream)))
+      const { result, unmount } = renderHook(() =>
+        useMicVAD(options(getStream))
+      )
 
       if (state === 'ready') {
-        await act(async () => { pending.resolve(loadedModel) })
+        await act(async () => {
+          pending.resolve(loadedModel)
+        })
         expect(result.current.loading).toBe(false)
       }
       await act(async () => {
@@ -244,10 +279,14 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
       wrapper: StrictMode,
     })
 
-    await act(async () => { canceled.reject(new Error('Obsolete model failure')) })
+    await act(async () => {
+      canceled.reject(new Error('Obsolete model failure'))
+    })
     expect(result.current.loading).toBe(true)
     expect(result.current.errored).toBe(false)
-    await act(async () => { current.resolve(model()) })
+    await act(async () => {
+      current.resolve(model())
+    })
     expect(result.current.loading).toBe(false)
     expect(result.current.errored).toBe(false)
     expect(getStream).not.toHaveBeenCalled()
@@ -267,7 +306,9 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
         wrapper: StrictMode,
       })
 
-      await act(async () => { current.resolve(model()) })
+      await act(async () => {
+        current.resolve(model())
+      })
       expect(result.current.errored).toBe(false)
       await act(async () => {
         const error = new Error('Obsolete initialization failed')
@@ -282,14 +323,18 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
 
       expect(result.current.loading).toBe(false)
       expect(result.current.errored).toBe(false)
-      await act(async () => { await result.current.start() })
+      await act(async () => {
+        await result.current.start()
+      })
       expect(result.current.listening).toBe(true)
     }
   )
 
   it('still exposes a genuine failure of the current model', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.mocked(Silero.new).mockRejectedValueOnce(new Error('Current model failed'))
+    vi.mocked(Silero.new).mockRejectedValueOnce(
+      new Error('Current model failed')
+    )
     const getStream = vi.fn(async () => microphone().stream)
     const { result } = renderHook(() => useMicVAD(options(getStream)))
 
@@ -309,7 +354,9 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
     )
 
     await waitFor(() => expect(result.current.loading).toBe(false))
-    await act(async () => { unmount() })
+    await act(async () => {
+      unmount()
+    })
     expect(log).toHaveBeenCalledWith('Failed to destroy MicVAD', error)
     expect(loadedModel.release).toHaveBeenCalledTimes(1)
   })
@@ -366,7 +413,8 @@ describe('real MicVAD lifecycle with deferred microphone acquisition', () => {
     const secondMic = microphone()
     const loadedModel = model()
     vi.mocked(Silero.new).mockResolvedValueOnce(loadedModel)
-    const getStream = vi.fn()
+    const getStream = vi
+      .fn()
       .mockResolvedValueOnce(firstMic.stream)
       .mockReturnValueOnce(pending.promise)
     const vad = await MicVAD.new(options(getStream))

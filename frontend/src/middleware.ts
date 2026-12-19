@@ -8,7 +8,6 @@ import { isSupportedLocale, preferredLocale, type Locale } from '@/lib/locales'
 const PROTECTED_ROUTES = [
   '/admin',
   '/assessment',
-  '/billing',
   '/chat',
   '/conversation',
   '/dashboard',
@@ -53,10 +52,7 @@ function detectLocale(req: NextRequest): Locale {
 }
 
 export function middleware(req: NextRequest) {
-  if (
-    req.nextUrl.pathname === '/.well-known/apple-app-site-association' ||
-    req.nextUrl.pathname.startsWith('/app/legal/')
-  ) {
+  if (req.nextUrl.pathname.startsWith('/app/legal/')) {
     return NextResponse.next()
   }
 

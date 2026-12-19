@@ -104,17 +104,13 @@ retain lookup language, level, deduplication, and storage without active-plan fa
 
 `situations.instructions.md` owns the catalog, roles, objectives, and learning flow.
 `voice-conversation.instructions.md` owns the shared pipeline and session lifecycle;
-`subscriptions-freemium.instructions.md` owns the additional weekly allowance and its accounting.
+`quotas-maintenance.instructions.md` owns the additional weekly allowance and its accounting.
 
 ## Assessment
 
 `assessment.py` evaluates adaptive quiz records deterministically and provides LLM-backed free-write
 evaluation and end-of-level test generation/evaluation. The latter two parse JSON manually rather than
 through the shared structured-output path.
-
-`assessment_voice_trial.py` issues short-lived Redis credentials for the one-time hosted
-post-assessment voice demo. Durable consumption state is stored on the user and is marked only when the
-WebSocket session starts.
 
 ## Study plans and lessons
 
@@ -322,52 +318,8 @@ is performed by the router.
 
 ## Access and quotas
 
-`subscription_service.py` is the source of paid-access decisions. When Stripe is disabled it grants
-self-hosted access; otherwise only persisted `trialing` and `active` states grant subscription access.
-Access uses the last confirmed snapshot, not a locally computed expiration; RevenueCat reconciliation
-evaluates entitlement expiry and grace periods before updating that snapshot. Subscription activation
-reapplies configured account quotas; callers can stage quota changes without committing
-when they belong to a larger billing transaction.
-
-`revenuecat_service.py` reads API v1 customer information through the existing async HTTP client and
-normalizes the configured Premium entitlement into the shared subscription fields. The canonical
-App User ID is the string form of the FreeLingo account ID. User-row locks serialize snapshot writes;
-provider request timestamps reject older snapshots. Explicit Stripe imports use only the persisted
-Subscription ID. The service also resolves the provider's HTTPS subscription-management URL without
-persisting a per-store authorization model. Credentials, environment isolation, retries, and the
-activation workflow are owned by `subscriptions-freemium.instructions.md`.
-The same service publishes current customer profile attributes under a user-row lock for explicit
-billing/profile actions. Attribute writes have a separate short timeout and best-effort failure policy;
-they do not apply provider response data to subscription access. The attribute and country-estimate
-contract is owned by `subscriptions-freemium.instructions.md`.
-
-`stripe_checkout_service.py` owns serialized web purchase creation and recovery. It uses async Stripe
-SDK calls, user-row locks, and durable Checkout reservations containing frozen request parameters and
-idempotency keys. Preliminary Customer requests also freeze their inputs and persist the Customer ID
-before any later provider call. The service resumes an open session's own incomplete payment, expires
-a session before replacing its price, and discovers uncertain results before retrying creation.
-Definitive expiry validation failures can renew a reservation; ambiguous failures cannot.
-Live Stripe subscription checks choose Checkout versus payment recovery;
-they never overwrite RevenueCat's Premium snapshot. The Checkout route maps provider failures to
-`503` and subscription conflicts to `409`.
-
-`POST /api/billing/sync` calls `stripe_checkout_service.purchase_block_reason` after committing
-RevenueCat reconciliation. This read-only check shares Checkout's Stripe subscription classification
-and returns a [purchase block reason](subscriptions-freemium.instructions.md#purchase-eligibility)
-or `None`. It creates no sessions and leaves trial eligibility and access unchanged.
-
 `quota_service.py` evaluates global per-user voice session/minute and monthly token limits. A global
-quota value of zero means unlimited.
-
-`freemium_service.py` stores daily/weekly counters in Redis and exposes feature-specific operations:
-
-- `check_{feature}_quota(...)` returns a `QuotaResult` without recording usage;
-- `record_{feature}_usage(...)` increments usage after success;
-- `maybe_record_freemium_usage(...)` records best-effort when the access mode requires it;
-- `get_freemium_status(redis, user_id, freemium_trial_ends_at)` builds the flat status response.
-
-Checking and recording are separate. The Redis increment/TTL operation is atomic, but the complete
-check-then-use flow is not one atomic transaction. A freemium feature limit of zero means blocked.
+quota value of zero means unlimited. Policy is owned by `quotas-maintenance.instructions.md`.
 
 ## Email
 

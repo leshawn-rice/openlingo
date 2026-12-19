@@ -18,7 +18,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.analytics import enqueue_analytics
-from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_redis
 from app.core.limiter import limiter
@@ -31,7 +30,6 @@ from app.schemas.assessment import (
     AssessmentCompleteRequest,
     AssessmentResult,
     AssessmentSubmitRequest,
-    AssessmentVoiceTrialRequest,
     FreeWriteEvalRequest,
     LevelTestResult,
     LevelTestSubmitRequest,
@@ -44,7 +42,6 @@ from app.services.assessment import (
     evaluate_free_write,
     generate_level_test_questions,
 )
-from app.services.assessment_voice_trial import create_assessment_voice_trial_token
 from app.services.completion_service import (
     has_pending_lessons,
     is_level_test_eligible,
@@ -443,8 +440,6 @@ async def complete_assessment(
         data.target_language if data.target_language is not None else current_user.target_language
     )
     current_user_id = current_user.id
-    current_user_subscription_status = current_user.subscription_status
-    current_user_assessment_voice_trial_used = current_user.assessment_voice_trial_used
 
     if data.target_language is None:
         for candidate_key in [
@@ -522,71 +517,9 @@ async def complete_assessment(
         user_agent=request.headers.get("user-agent", ""),
     )
     await db.refresh(plan)
-    voice_trial = await create_assessment_voice_trial_token(
-        redis,
-        user_id=current_user_id,
-        subscription_status=current_user_subscription_status,
-        assessment_voice_trial_used=current_user_assessment_voice_trial_used,
-        stripe_enabled=settings.STRIPE_ENABLED,
-        plan_id=plan.id,
-        target_language=target_language,
-        cefr_level=plan.cefr_level,
-    )
     return {
         "plan_id": plan.id,
         "cefr_level": plan.cefr_level,
-        "voice_trial": voice_trial,
-    }
-
-
-@router.post("/voice-trial", response_model=dict)
-@limiter.limit("10/minute")
-async def create_voice_trial_for_current_plan(
-    request: Request,
-    data: AssessmentVoiceTrialRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-):
-    """Generate a fresh post-assessment voice trial token for an existing plan."""
-    target_language = data.target_language or current_user.target_language
-    user_lang_result = await db.execute(
-        select(UserLanguage).where(
-            UserLanguage.user_id == current_user.id,
-            UserLanguage.target_language == target_language,
-        )
-    )
-    user_lang = user_lang_result.scalar_one_or_none()
-    if user_lang is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Study plan not found.")
-
-    plan_result = await db.execute(
-        select(StudyPlan)
-        .where(
-            StudyPlan.user_language_id == user_lang.id,
-            StudyPlan.is_active.is_(True),
-        )
-        .order_by(StudyPlan.created_at.desc())
-        .limit(1)
-    )
-    plan = plan_result.scalar_one_or_none()
-    if plan is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Study plan not found.")
-
-    voice_trial = await create_assessment_voice_trial_token(
-        redis,
-        user_id=current_user.id,
-        subscription_status=current_user.subscription_status,
-        assessment_voice_trial_used=current_user.assessment_voice_trial_used,
-        stripe_enabled=settings.STRIPE_ENABLED,
-        plan_id=plan.id,
-        target_language=plan.target_language,
-        cefr_level=plan.cefr_level,
-    )
-    return {
-        "plan_id": plan.id,
-        "cefr_level": plan.cefr_level,
-        "voice_trial": voice_trial,
     }
 
 

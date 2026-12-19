@@ -35,24 +35,6 @@ export function mapUser(
     is_verified: data.is_verified ?? current?.is_verified ?? true,
     bio: 'bio' in data ? data.bio : (current?.bio ?? null),
     learning_goals: data.learning_goals ?? current?.learning_goals ?? null,
-    subscription_status:
-      data.subscription_status ?? current?.subscription_status ?? 'none',
-    subscription_ends_at:
-      data.subscription_ends_at ?? current?.subscription_ends_at ?? null,
-    cancel_at_period_end:
-      data.cancel_at_period_end ?? current?.cancel_at_period_end ?? false,
-    trial_used:
-      typeof data.trial_used === 'boolean'
-        ? data.trial_used
-        : current?.trial_used,
-    assessment_voice_trial_used:
-      data.assessment_voice_trial_used ??
-      current?.assessment_voice_trial_used ??
-      false,
-    freemium_trial_ends_at:
-      data.freemium_trial_ends_at ?? current?.freemium_trial_ends_at ?? null,
-    freemium_trial_used:
-      data.freemium_trial_used ?? current?.freemium_trial_used ?? false,
     dismissed_dashboard_banner_revision:
       data.dismissed_dashboard_banner_revision ??
       current?.dismissed_dashboard_banner_revision ??

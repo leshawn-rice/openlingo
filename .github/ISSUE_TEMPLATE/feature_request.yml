@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to FreeLingo.
+description: Suggest an improvement to OpenLingo.
 labels: [enhancement]
 body:
   - type: markdown

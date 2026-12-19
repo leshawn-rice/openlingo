@@ -11,9 +11,9 @@ applyTo: "docker-compose*.yml, .env.example, .env.dev, backend/Dockerfile, front
 
 - `postgres`: PostgreSQL 16 with authenticated health check.
 - `redis`: Redis 7 with password and authenticated health check.
-- `backend`: published FreeLingo image; waits for PostgreSQL and Redis, applies existing Alembic
+- `backend`: published OpenLingo image; waits for PostgreSQL and Redis, applies existing Alembic
   revisions, then starts Uvicorn.
-- `frontend`: published FreeLingo image; its `ports` mapping exposes HTTP and private `BACKEND_URL`
+- `frontend`: published OpenLingo image; its `ports` mapping exposes HTTP and private `BACKEND_URL`
   selects backend connectivity.
 - `kokoro`: local TTS GPU image, required only when `TTS_PROVIDER=local`.
 - `whisper`: local STT GPU image, required only when `STT_PROVIDER=local`.
@@ -33,7 +33,7 @@ The development Compose file's `ports` mappings define frontend and backend host
 binding is loopback-only. Server-side frontend requests use `BACKEND_URL`; browser voice connections
 use `NEXT_PUBLIC_API_URL` and the `/ws/conversation` path. Their concrete addresses are defined in
 `docker-compose.dev.yml`. Next.js HTTP rewrites do not forward this WebSocket route.
-`.env.dev` supplies localhost application and billing return URLs for this topology.
+`.env.dev` supplies localhost application URLs for this topology.
 
 It does not define Kokoro or Whisper. Development must therefore select external/cloud speech
 providers or compose the missing local services separately. Its default local speech hostnames are not
@@ -49,12 +49,26 @@ Backend images pin Python and pip in `backend/Dockerfile` and install `requireme
 selected npm version, and use the committed lockfile through `npm ci`. Keep these versions aligned
 with `scripts/toolchain.env` and PR CI. Production uses Next.js standalone output.
 
+Both production images run as an unprivileged user with UID/GID 1001. Host directories mounted for
+backend avatars, audio, and TTS previews must be writable by that UID. The development Compose file
+runs the backend as root because its bind mounts are usually root-owned.
+
 The frontend builder places the frontend in `/app` and copies translation catalogs to `/app/messages`.
 Next.js checks types with `frontend/tsconfig.build.json`, which excludes `tests/`; test imports resolve
 against the monorepo layout and are checked by the full `tsconfig.json` in PR CI.
 
 Push workflows for `main` and `develop` build and publish separate Linux `amd64` and `arm64` image
-names with `latest` and short-SHA tags. They publish images only; they do not deploy to a VPS.
+names with `latest` and short-SHA tags under `ghcr.io/<repository owner>/`. They publish images only;
+they do not deploy to a VPS. The production Compose file pulls this fork's images.
+
+Workflows deny `GITHUB_TOKEN` permissions by default and grant each job only what it needs. Every
+third-party action is pinned to a full commit SHA (with the release tag as a comment), checkouts do not
+persist credentials, and shell steps read expression values through environment variables. Dependabot
+keeps the action pins current.
+
+`upstream-sync.yml` proposes upstream changes weekly as a pull request (or a conflict issue) and
+never merges into `main`. PR checks also run `scripts/fork-guard.py` and REUSE linting. The sync
+process and conflict rules are owned by `UPSTREAM_SYNC.md`.
 
 Publication uses architecture-specific GitHub-hosted Ubuntu runners. Publication and changelog
 release workflows in `.github/workflows/` own their runner labels. These pin an Ubuntu LTS series;
@@ -109,41 +123,15 @@ separate environment variable.
 
 Error Detective, Sentence Order, and Vocabulary Pairs share `EXERCISE_GENERATION_TIMEOUT_SECONDS`
 for generation and semantic review.
-Both Compose files forward `FREEMIUM_GAMES_DAILY`, also documented in `.env.example`.
-Zero prevents new free games; subscriptions, active trials and Stripe-disabled deployments bypass it.
-Game sessions, creation-request identities, and global admission reservations are persisted in
-PostgreSQL. Games needs no extra service or volume.
+Game sessions, creation-request identities, and admission records are persisted in PostgreSQL. Games needs no extra service or volume.
 
-Grammar Practice also uses `EXERCISE_GENERATION_TIMEOUT_SECONDS`. Both Compose files forward
-`FREEMIUM_GRAMMAR_PRACTICE_DAILY`, documented in `.env.example`, independently of Games.
-Zero blocks new free generation; Premium, active trials, and Stripe-disabled deployments bypass it.
-Its library, sessions, and global request/admission records use PostgreSQL. Generation uses in-process
+Grammar Practice also uses `EXERCISE_GENERATION_TIMEOUT_SECONDS`. Its library, sessions, and global request/admission records use PostgreSQL. Generation uses in-process
 FastAPI background tasks with persisted deadlines, not an additional worker service or durable queue.
 
-Both Compose files forward `FREEMIUM_SITUATIONS_WEEKLY`, documented in `.env.example`.
-Situations uses the existing Redis weekly quota mechanism and voice services, without an additional
-service or volume. The allowance does not replace ordinary voice limits; access and accounting belong
-to `subscriptions-freemium.instructions.md`.
-
-Freemium defaults remain in backend `Settings`, the Compose interpolation fallbacks, and `.env.example`;
-explicit environment overrides remain authoritative. Keep these sources aligned when changing defaults.
-Quota and no-card trial behavior is defined in `subscriptions-freemium.instructions.md`.
-
 Operators must review database/data path, Redis password, JWT secret, CORS/cookie security,
-registration, email, available languages, LLM/speech providers, quotas, Stripe/freemium, and logging.
-
-Both Compose files forward the optional RevenueCat settings exclusively to the backend:
-`REVENUECAT_ENABLED`, `REVENUECAT_API_KEY`, `REVENUECAT_WEBHOOK_AUTHORIZATION`,
-`REVENUECAT_ENTITLEMENT_ID`, `REVENUECAT_ENVIRONMENT`, `REVENUECAT_SANDBOX_USER_IDS`, and
-`REVENUECAT_STRIPE_PUBLIC_API_KEY`.
-
-`REVENUECAT_SANDBOX_USER_IDS` defaults to `[]`. Supply a JSON array of numeric FreeLingo account IDs
-(e.g. `REVENUECAT_SANDBOX_USER_IDS=[1234]`) for [Apple Sandbox accounts in production](subscriptions-freemium.instructions.md#apple-sandbox-accounts-in-production).
-
-The integration only applies with `STRIPE_ENABLED=true`; it requires
-no additional container or frontend build configuration. The backend checks required credentials at
-startup. Provider connections, environment isolation, receipt imports, and the authority switch are
-specified in `subscriptions-freemium.instructions.md`.
+registration, email, available languages, LLM/speech providers, quotas, and logging. The backend
+refuses to start while `SECRET_KEY`, `DATABASE_URL`, or `REDIS_URL` still contain a `CHANGE_ME`
+placeholder. Production Compose defaults `COOKIE_SECURE` to `true`.
 
 `BACKEND_URL` is the frontend's private backend-connectivity variable.
 
@@ -175,7 +163,7 @@ data-dependent upgrades of existing deployments. See `testing.instructions.md`.
 
 Production Compose declares NVIDIA reservations for Kokoro and Whisper. CPU-only operation requires
 an appropriate upstream CPU image and removal of the GPU reservation; exact upstream tags are not a
-stable FreeLingo contract.
+stable OpenLingo contract.
 
 When TTS uses OpenAI or Gemini, Kokoro is unnecessary; when STT uses OpenAI, Whisper is unnecessary.
 Selecting a cloud provider does not automatically remove Compose service blocks or GPU reservations.
@@ -195,5 +183,5 @@ LLM, TTS, STT, recognition-language, and provider HTTP contracts belong to `serv
 - `.env.example`: deployable value reference.
 - `architecture.instructions.md`: runtime boundaries.
 - `speech-services.instructions.md`: provider contracts.
-- `subscriptions-freemium.instructions.md`: billing/access configuration.
+- `quotas-maintenance.instructions.md`: quota and maintenance configuration.
 - `testing.instructions.md`: CI and local validation workflows.

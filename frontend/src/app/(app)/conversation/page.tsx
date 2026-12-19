@@ -7,23 +7,17 @@
  */
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import type { ChatContextItem } from '@/lib/conversation-ws'
 import { PageLoading } from '@/components/ui/page-loading'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import FreeVoiceBalance from '@/components/conversation/FreeVoiceBalance'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { MaintenanceGate } from '@/components/billing/MaintenanceBanner'
+import { MaintenanceGate } from '@/components/MaintenanceBanner'
 import { apiFetch } from '@/lib/api'
 import { useLanguageStore } from '@/store/language'
-import { useConfigStore } from '@/store/config'
-import { useAuthStore, isSubscribed } from '@/store/auth'
-import { useFreemiumStore } from '@/store/freemium'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
+import { useAuthStore } from '@/store/auth'
 import {
   fetchSituationCatalog,
   parseSituationSource,
@@ -342,32 +336,6 @@ function ConversationPageContent({ practice }: { practice?: LessonPractice }) {
       )?.plan?.id
   )
   const planKey = `${activeLanguage?.code}:${activePlanId}`
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const user = useAuthStore((s) => s.user)
-  const { freemiumTrialActive } = useTrialStatus()
-  const fetchFreemium = useFreemiumStore((s) => s.fetchStatus)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const [sessionActive, setSessionActive] = useState(false)
-  const [sessionStarted, setSessionStarted] = useState(false)
-  const handleSessionActiveChange = useCallback((active: boolean) => {
-    setSessionActive(active)
-    if (active) setSessionStarted(true)
-  }, [])
-  const freemiumExhausted =
-    stripeEnabled &&
-    !isSubscribed(user, stripeEnabled) &&
-    !freemiumTrialActive &&
-    freemiumStatus &&
-    freemiumStatus.voice_remaining_seconds <= 0
-  const situationsExhausted =
-    !!practice?.situationId &&
-    stripeEnabled &&
-    !isSubscribed(user, stripeEnabled) &&
-    !freemiumTrialActive &&
-    freemiumStatus?.situations_remaining !== undefined &&
-    freemiumStatus.situations_remaining <= 0
-  const exhaustedFeature = situationsExhausted ? 'situations' : 'voice'
-
   const [initialContext, setInitialContext] = useState<
     ChatContextItem[] | undefined
   >(undefined)
@@ -382,38 +350,8 @@ function ConversationPageContent({ practice }: { practice?: LessonPractice }) {
   )
   const [planReady, setPlanReady] = useState(!!practice)
   const [readyPlanKey, setReadyPlanKey] = useState<string>()
-  const [voiceTrial, setVoiceTrial] = useState<{
-    token: string
-    durationSeconds?: number
-    cefrLevel?: string
-    targetLanguage?: string
-  } | null>(null)
-
-  useEffect(() => {
-    if (
-      practice?.situationId &&
-      !sessionStarted &&
-      (situationsExhausted || freemiumExhausted)
-    ) {
-      setAutoStart(false)
-    }
-  }, [
-    practice?.situationId,
-    sessionStarted,
-    situationsExhausted,
-    freemiumExhausted,
-  ])
-
-  useEffect(() => {
-    if (stripeEnabled && !isSubscribed(user, stripeEnabled)) {
-      void fetchFreemium(true)
-    }
-  }, [stripeEnabled, user, fetchFreemium])
-
   useEffect(() => {
     if (practice) return
-    setSessionActive(false)
-    setSessionStarted(false)
     setAssessmentStart((start) =>
       start?.targetLanguage === activeLanguage?.code ? start : null
     )
@@ -457,48 +395,6 @@ function ConversationPageContent({ practice }: { practice?: LessonPractice }) {
         // malformed — ignore
       }
     }
-    const trialRaw = sessionStorage.getItem('assessment_voice_trial')
-    if (trialRaw) {
-      sessionStorage.removeItem('assessment_voice_trial')
-      try {
-        const parsed = JSON.parse(trialRaw) as {
-          token?: unknown
-          autoStart?: unknown
-          durationSeconds?: unknown
-          cefrLevel?: unknown
-          targetLanguage?: unknown
-        }
-        if (typeof parsed.token === 'string' && parsed.token.length > 0) {
-          setVoiceTrial({
-            token: parsed.token,
-            durationSeconds:
-              typeof parsed.durationSeconds === 'number' &&
-              Number.isSafeInteger(parsed.durationSeconds) &&
-              parsed.durationSeconds > 0
-                ? parsed.durationSeconds
-                : undefined,
-            cefrLevel:
-              typeof parsed.cefrLevel === 'string'
-                ? parsed.cefrLevel
-                : undefined,
-            targetLanguage:
-              typeof parsed.targetLanguage === 'string'
-                ? parsed.targetLanguage
-                : undefined,
-          })
-          setInitialContext([
-            {
-              role: 'user',
-              content:
-                'I just completed the placement assessment. Please start a short, friendly voice conversation adapted to my level.',
-            },
-          ])
-          setAutoStart(parsed.autoStart !== false)
-        }
-      } catch {
-        // malformed — ignore
-      }
-    }
     setPlanReady(false)
     setCefrLevel(null)
     apiFetch('/api/study-plan/today', { signal: controller.signal })
@@ -528,52 +424,22 @@ function ConversationPageContent({ practice }: { practice?: LessonPractice }) {
 
   return (
     <MaintenanceGate>
-      {voiceTrial ? (
-        <ConversationMode
-          initialContext={initialContext}
-          autoStart={autoStart}
-          cefrLevel={voiceTrial.cefrLevel ?? cefrLevel}
-          targetLanguage={voiceTrial.targetLanguage ?? activeLanguage?.code}
-          voiceTrialToken={voiceTrial.token}
-          voiceTrialDurationSeconds={voiceTrial.durationSeconds}
-          trialMode
-        />
-      ) : (freemiumExhausted || situationsExhausted) &&
-        !sessionActive &&
-        !sessionStarted ? (
-        <>
-          {exhaustedFeature === 'voice' &&
-          freemiumStatus &&
-          freemiumStatus.voice_limit_seconds > 0 ? (
-            <div className="mb-4">
-              <FreeVoiceBalance
-                seconds={freemiumStatus.voice_remaining_seconds}
-              />
-            </div>
-          ) : (
-            <FreemiumQuotaBanner feature={exhaustedFeature} className="mb-4" />
-          )}
-          <PaywallBanner feature={exhaustedFeature} compact />
-        </>
-      ) : (
-        <ConversationMode
-          initialContext={assessmentStart?.messages ?? initialContext}
-          expectedPlanId={assessmentStart?.planId}
-          autoStart={assessmentStart !== null || autoStart}
-          cefrLevel={cefrLevel}
-          targetLanguage={practice?.targetLanguage ?? activeLanguage?.code}
-          lessonId={practice?.id}
-          grammarPracticeSessionId={practice?.grammarPracticeSessionId}
-          situationId={practice?.situationId}
-          situationStudyPlanId={practice?.situationStudyPlanId}
-          lessonTitle={
-            practice?.situationId
-              ? tSituations(`items.${practice.situationId}.title`)
-              : practice?.title
-          }
-          onSessionActiveChange={handleSessionActiveChange}
-        />
-      )}
+      <ConversationMode
+        initialContext={assessmentStart?.messages ?? initialContext}
+        expectedPlanId={assessmentStart?.planId}
+        autoStart={assessmentStart !== null || autoStart}
+        cefrLevel={cefrLevel}
+        targetLanguage={practice?.targetLanguage ?? activeLanguage?.code}
+        lessonId={practice?.id}
+        grammarPracticeSessionId={practice?.grammarPracticeSessionId}
+        situationId={practice?.situationId}
+        situationStudyPlanId={practice?.situationStudyPlanId}
+        lessonTitle={
+          practice?.situationId
+            ? tSituations(`items.${practice.situationId}.title`)
+            : practice?.title
+        }
+      />
     </MaintenanceGate>
   )
 }

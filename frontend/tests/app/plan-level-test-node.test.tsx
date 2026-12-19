@@ -476,7 +476,12 @@ describe('My Plan level test node', () => {
       }
       expect(signal.aborted).toBe(true)
       await act(async () =>
-        finish({ plan_id: 7, progress_day: 0, lessons: [], completion: { state: 'ready' } })
+        finish({
+          plan_id: 7,
+          progress_day: 0,
+          lessons: [],
+          completion: { state: 'ready' },
+        })
       )
       expect(screen.queryByText('levelComplete')).not.toBeInTheDocument()
       expect(mockPush).not.toHaveBeenCalled()

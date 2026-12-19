@@ -9,7 +9,7 @@ applyTo: "frontend/**, messages/**"
 
 The frontend is a Next.js App Router application responsible for presentation, navigation, browser
 media capture/playback, local interaction state, and backend integration. It does not own business
-authorization or call external LLM, TTS, STT, Stripe, or email providers directly.
+authorization or call external LLM, TTS, STT, or email providers directly.
 
 Route-group names organize layouts but do not determine authorization. Middleware performs
 refresh-cookie navigation checks for an explicit protected-route list; backend dependencies remain
@@ -18,7 +18,7 @@ authoritative.
 This specification owns frontend boundaries, shared client infrastructure, state placement, and
 presentation/component contracts. Authentication belongs to `platform.instructions.md`, language
 recovery to `multi-language.instructions.md`, and access/quota policy to
-`subscriptions-freemium.instructions.md`. Domain specs own learning workflows and scoring.
+`quotas-maintenance.instructions.md`. Domain specs own learning workflows and scoring.
 
 ## Layout
 
@@ -42,9 +42,8 @@ to check application and test code together.
 
 ## Route families
 
-- `(auth)`: login, registration, onboarding, account recovery/verification, and billing-return pages
-  outside the authenticated shell and its loading provider. Onboarding and billing returns are
-  included in middleware's protected list.
+- `(auth)`: login, registration, onboarding, and account recovery/verification pages outside the
+  authenticated shell and its loading provider. Onboarding is included in middleware's protected list.
 - `(app)`: authenticated shell and learning, resources, account, community, and administration pages.
 - `/grammar-practice`, `/grammar-practice/[topicId]`, and `/grammar-practice/sessions/[uuid]`:
   personal grammar library, topic history/statistics, and saved practice. Grammar resource detail
@@ -92,8 +91,8 @@ backend status and audio MIME type. Speech proxy and cache contracts belong to
 `speech-services.instructions.md`.
 
 `api/conversation/warmup` uses a dedicated handler to accommodate speech-provider cold starts beyond
-the generic rewrite's 30-second timeout. It forwards authentication cookies, bearer authorization,
-and the optional trial-token body; preserves backend status, content type, and `Retry-After`; and
+the generic rewrite's 30-second timeout. It forwards authentication cookies, bearer authorization;
+preserves backend status, content type, and `Retry-After`; and
 propagates client cancellation to the backend fetch. Its 70-second deadline aborts the fetch and
 returns HTTP 504, between the backend's 60-second probe budget and the browser's 75-second deadline.
 The handler preserves `X-Real-IP` and `X-Forwarded-For` so the backend's IP-based limits retain client
@@ -137,21 +136,18 @@ silently switching pools. Returned exercise language and level must match that c
   are capped by the remaining budget; expiry stops the operation rather than sending an early retry.
 - Errors distinguish failure, timeout, unavailable status, context conflict, and no active plan.
   Generation messages use the shared `exerciseGeneration` translation namespace.
-- A confirmed access denial from lookup or generation reaches the page's access-recovery hook;
-  `freemium_unavailable` remains a localized availability error. An HTTP 402 alone does not identify
-  exhausted quota. Returned feature/reason metadata is interpreted through `lib/freemium-access.ts`.
 
 `services.instructions.md` (Shared generation coordinator) owns backend leases and deadlines.
 `multi-language.instructions.md` owns switch/reconciliation behavior: pending lookups pause during a
 provisional switch, while displayed exercises, answers, and replay mode survive a definite rejection
 with unchanged context. Only interrupted lookups resume; changed/invalidated context triggers recovery.
 
-### Answer submission and quota reconciliation
+### Answer submission
 
 Exercise delivery also captures the server-returned plan/language/level context. Pages submit that
 snapshot with answers; history pages capture their response context for replay, including exercises
 from an earlier level. A `study_context_changed` submission response displays the shared localized
-context-conflict message instead of showing results or decrementing the local quota.
+context-conflict message instead of showing results.
 Attempt submissions have a separate cancellation lifecycle from exercise lookup. Unmount, session
 replacement, confirmed language change, invalidation, or exercise/plan/level replacement makes local
 presentation obsolete. An obsolete response cannot publish results, errors, review prompts, or
@@ -160,27 +156,13 @@ The server may already have persisted a cancelled attempt; cancellation does not
 Starting a provisional language switch does not cancel an answer submission or release its submitting
 lock. `waitForLanguageSwitch` holds local presentation until the switch settles (or the owner is cancelled).
 A definite rejection with unchanged context publishes the original result; changed or invalidated context
-discards the old presentation. The POST remains observed after local cancellation or unmount so a successful
-HTTP response can update global quota once for its originating authentication session, independently of
-exercise visibility and body decoding. Transport failures, HTTP 408 and 5xx trigger a forced quota GET
-for that session. A changed quota snapshot during the POST also triggers reconciliation instead of a
-decrement that might count already-included usage twice. Quota reads reject obsolete sessions and superseded requests; reads overlapping confirmed
-consumption are reconciled again rather than restoring a potentially older balance. Failed forced reads
-expire the cache window so a later visit can retry.
-
-Session-scoped quota caching, unknown balances, and paywall presentation are defined in
-`subscriptions-freemium.instructions.md`.
+discards the old presentation.
 
 Reading and Listening history reads have their own request identity, bounded fetch, loading, error,
-and manual retry state. HTTP or transport failure is not an empty history. A confirmed exhausted
-access response uses the shared denial recovery; temporary unavailability remains an error. Retry
+and manual retry state. HTTP or transport failure is not an empty history. Retry
 reloads the requested page, and pagination is disabled during loading or failure. Session,
 language/plan/level replacement, context invalidation, and unmount cancel obsolete reads and clear
 their history context. Responses wait for provisional language switching to settle before publishing.
-
-An access denial during submission preserves the loaded exercise, selections, and replay state.
-The inline paywall disables submission without replacing the exercise. Confirmed access recovery
-re-enables the existing attempt; it does not submit answers or generate a replacement automatically.
 
 ### Post-answer comprehension review
 
@@ -331,7 +313,6 @@ Zustand stores shared cross-route state:
 
 - `auth`: access token and current mapped user.
 - `config`: public runtime presentation flags, including `allowRegistration` (default false), and dashboard announcement.
-- `freemium`: cached quota and trial status.
 - `language`: active language, user languages, available codes, and language mutations.
 - `loading`: request counter and loading-bar completion state.
 - `progress`: shared lesson, unit, and level-test progress state.
@@ -340,57 +321,12 @@ Zustand stores shared cross-route state:
 Screen-specific forms, async state, playback, selections, and modal state remain local React state.
 Do not promote local state into a global store without a cross-route requirement.
 
-### Shared access presentation
+### Shared lesson completion
 
-`hooks/useTrialStatus.ts` owns reactive trial activity and displayed-day countdowns.
-`hooks/useFreemiumStatusRefresh.ts` belongs to the authenticated shell and schedules boundary and
-focus/visibility quota refreshes. Cache lifetime, trial eligibility, and access policy are canonical in
-`subscriptions-freemium.instructions.md`.
-
-`components/billing/PremiumResultOffer.tsx` owns inline post-completion invitations. Learning pages
-mount it only for new successful results and pass whether their review prompt blocks presentation.
-The component consumes the existing auth, config, trial, and freemium stores; it does not make quota
-requests or authorize access. Its soft-offer lifecycle is scoped to account, authentication session,
-and feature. Intersection visibility and document visibility determine when it claims an invitation.
-Voice result invitations and continuation paywalls sit inside the transcript scroller so they do not
-reserve fixed vertical space outside the conversation result.
-
-`components/billing/TrialExpiredNotice.tsx` belongs to dashboard entry and reuses `ConfirmDialog`.
-Its account/session-keyed visit captures tour/news priority before waiting for configuration or page
-loading. This local decision survives profile updates and token rotation; changing account/session
-or returning to Dashboard starts a new visit. Deferred visits do not acknowledge the trial.
-`lib/premium-prompts.ts` stores account-scoped browser presentation preferences under
-`fl_premium_prompts_<userId>`: the last offer timestamp and the acknowledged trial-expiration timestamp.
-These local preferences contain no credentials, are not analytics identifiers, and are never sent to
-the server. They intentionally survive logout in the same browser; another account uses a separate key.
-Billing eligibility, cadence, and storage limitations are owned by
-`subscriptions-freemium.instructions.md`.
-
-`lib/freemium-access.ts` maps confirmed feature denials separately from temporary unavailability.
-Its `useFreemiumAccessRecovery` hook retains a server denial even when the follow-up status read
-fails or the advisory snapshot still predates that denial. A new successful quota snapshot with
-available balance/trial, a confirmed Premium/new trial profile transition, eligible trial re-enablement,
-or billing disablement retires it. Session/user/feature replacement clears the obsolete denial.
-Retirement occurs on the confirming store event, so another forced refresh invalidating the cache
-before React renders cannot restore the old denial.
-
-Chat, lesson completion, comprehension, and voice reuse this recovery. Chat restores a rejected
-HTTP 402 message as a draft and removes its unpersisted optimistic turn. Lesson completion retains
-answers on failure and waits for provisional language switching before publishing success or errors;
-unchanged-context rejection of the switch permits the original result. Obsolete local completion
-does not undo a successful backend write or its session-owned quota reconciliation.
+Lesson completion retains answers on failure and waits for provisional language switching before
+publishing success or errors; unchanged-context rejection of the switch permits the original result.
+Obsolete local completion does not undo a successful backend write.
 Language-summary `needsRefresh` alone does not block completion of a loaded, resource-owned lesson.
-
-`GameCatalog` refetches its authoritative catalog once a blocked state sees a positive quota,
-subscription/trial, or billing-toggle recovery transition in the same session/language/plan/level.
-It does not infer catalog mode availability from the global quota snapshot or start a game
-automatically. Recovery transitions during an in-flight catalog read or creation are retained:
-a later blocked response from that older access state triggers a fresh catalog read instead of
-restoring a stale blocked state. Catalog loads and creation responses reject obsolete scopes.
-
-`SubscriptionPlanButtons` shares explicit monthly/yearly Checkout actions, optional preferred-plan
-ordering, and trial/payment terms. `lib/billing-copy.ts` owns the price comparison behind the
-conditional annual savings label. Low-quota notices link to `/settings/plan`.
 
 Public configuration includes the selected TTS provider and logical `openai_tts_voice` and
 `gemini_tts_voice` defaults. Shared
@@ -509,7 +445,7 @@ not advance the queue. No flashcard content or preference is persisted in browse
 
 ## Public landing
 
-`app/page.tsx` is server-rendered, with client components for interactive pricing, FAQ, and avatar
+`app/page.tsx` is server-rendered, with client components for the FAQ and avatar
 presentation. `public-site.instructions.md` owns the landing and static project site's content and
 navigation. `seo.instructions.md` owns public metadata and indexing; `platform.instructions.md`
 owns registration, invitations, and session restoration.
@@ -542,7 +478,7 @@ A collapsed group containing the current route shows the active link's left acce
 heading. Expanded groups show that indicator only on the active link, including nested routes.
 
 Navigation labels are localized and use Geist Sans. Active links include nested routes and expose
-`aria-current="page"`. Premium links, trial indicators, and Feedback unread badges retain their
+`aria-current="page"`. Feedback unread badges retain their
 existing visibility rules. The desktop navigation scrolls independently of the account area; the
 mobile menu scrolls within the viewport and closes when a destination or Contact is selected.
 While the mobile menu is open, a lightly tinted, blurred backdrop covers the page below the menu.
@@ -576,8 +512,8 @@ backend authorization.
 Admin opens Users (`/admin/users`), and `/admin` redirects there. The shared admin navigation
 sorts all sections by their translated labels using the active interface locale.
 
-Above the user list, Admin → Users shows global counts from `/api/admin/stats`: enabled accounts,
-accounts with an active subscription (excluding trials), and all accounts, in that order. Search,
+Above the user list, Admin → Users shows global counts from `/api/admin/stats`: enabled accounts
+and all accounts, in that order. Search,
 filters, and pagination apply only to the list. Creating, activating, deactivating, or deleting an
 account refreshes the counts.
 
@@ -598,10 +534,7 @@ there unless a legacy section anchor identifies another destination.
 - `/settings/studies` (Studies): My languages at `#languages`, conversation timing at `#conversation`,
   Lingu's voice at `#voice` when the configured provider offers voice selection, and account-wide
   current usage at `#usage`.
-- `/settings/plan` (Plan and subscription): subscription and billing controls. This page appears
-  only when Stripe is enabled; otherwise the route redirects to `/settings/studies#usage`.
-  If the configuration cannot be loaded, Settings offers a retry without interpreting the failure
-  as disabled billing or discarding a selected checkout interval.
+- `/settings/plan` is a legacy route that redirects to `/settings/studies#usage`.
 
 All pages share a navigation bar that marks the current page with `aria-current="page"`.
 The links sort by their translated labels using the interface locale's collation
@@ -612,7 +545,7 @@ Bookmarks to former Settings pages and section anchors still open the correspond
 `/settings/memories` opens `/settings/account#memories`, and `/settings/legal` opens `/settings/account#privacy`.
 `/settings/review` redirects to `/help/review`, the authenticated Help page for product reviews.
 Former `/settings` fragments also resolve to their destinations, preserving the query string (for
-example, with Stripe enabled, `/settings?plan=yearly#plan` opens `/settings/plan?plan=yearly`).
+example, `/settings?plan=yearly#plan` opens `/settings/studies?plan=yearly#usage`).
 
 ## Admin marketing
 
@@ -650,7 +583,7 @@ draft cannot be edited or saved with a different source.
 A preview missing a required locale or translation field leaves the draft in place and can be retried.
 The dashboard applies a dismissal response only to the account session that submitted it.
 
-Login/registration, billing, comprehension-access, and voice errors map recognized response codes
+Login/registration, comprehension, and voice errors map recognized response codes
 or validation cases to friendly catalog messages and use a localized fallback for unknown failures.
 Raw server `detail`, provider messages, and browser media exception text are not interpolated into
 those error surfaces. Voice diagnostics remain separate from learner-facing copy.
@@ -667,16 +600,13 @@ belong to their language's study plan even though review does not require advanc
 guidance follows the active language and plan context; provider copy refers to operator configuration
 rather than a fixed model name. The public FAQ has its own catalog and scope in `public-site.instructions.md`.
 The authenticated page groups questions into getting started and languages, resources and practice,
-conversations with Lingu, plans and usage limits, account and help, and administration. The plans
-section appears only after configuration confirms billing is enabled; administration remains visible
+conversations with Lingu, account and help, and administration. Administration remains visible
 only to administrators. Stable question IDs preserve the open answer when conditional sections change.
 One answer is expanded at a time across all sections, with semantic headings, labeled answer regions,
 and keyboard-accessible buttons exposing `aria-expanded` and `aria-controls`.
 
-All catalogs include guidance on multiple languages, grammar practice, games, memories,
-free/Premium access and trials, quota renewal, and subscription cancellation. Contextual links lead
-to the relevant feature or Settings panel. Commercial copy distinguishes no-card and subscription
-trials, shared quotas and general account limits without hardcoding configurable prices or allowances.
+All catalogs include guidance on multiple languages, grammar practice, games, and memories.
+Contextual links lead to the relevant feature or Settings panel.
 Voice guidance reflects disabled automatic interruption and configurable turn pauses; Reading and
 Listening explain the optional native-language answer explanations. Profile-language changes require
 saving, and public registration depends on server configuration.

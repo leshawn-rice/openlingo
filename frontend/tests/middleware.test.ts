@@ -39,16 +39,9 @@ describe('middleware', () => {
       expect(response.status).toBe(200)
       expect(response.headers.has('location')).toBe(false)
       expect(response.headers.has('set-cookie')).toBe(false)
-      expect(response.headers.has('x-middleware-request-x-next-locale')).toBe(false)
-    })
-
-    it('serves the Apple association without authentication or locale cookies', () => {
-      const response = middleware(
-        createRequest('/.well-known/apple-app-site-association')
+      expect(response.headers.has('x-middleware-request-x-next-locale')).toBe(
+        false
       )
-      expect(response.status).toBe(200)
-      expect(response.headers.has('location')).toBe(false)
-      expect(response.headers.has('set-cookie')).toBe(false)
     })
 
     const protectedPaths = [

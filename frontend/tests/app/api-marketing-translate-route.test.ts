@@ -7,22 +7,31 @@ afterEach(() => {
 
 it('forwards the admin request and preserves upstream throttling', async () => {
   const upstream = vi.fn().mockResolvedValue(
-    Response.json({ detail: 'Too many requests' }, {
-      status: 429,
-      headers: { 'Retry-After': '60' },
-    })
+    Response.json(
+      { detail: 'Too many requests' },
+      {
+        status: 429,
+        headers: { 'Retry-After': '60' },
+      }
+    )
   )
   vi.stubGlobal('fetch', upstream)
-  const body = JSON.stringify({ source_locale: 'es', subject: 'Oferta', body: 'Hola' })
-  const response = await POST(new Request('https://example.test/api/admin/marketing/translate', {
-    method: 'POST',
-    body,
-    headers: {
-      Authorization: 'Bearer test',
-      'Content-Type': 'application/json',
-      'X-Real-IP': '192.0.2.1',
-    },
-  }))
+  const body = JSON.stringify({
+    source_locale: 'es',
+    subject: 'Oferta',
+    body: 'Hola',
+  })
+  const response = await POST(
+    new Request('https://example.test/api/admin/marketing/translate', {
+      method: 'POST',
+      body,
+      headers: {
+        Authorization: 'Bearer test',
+        'Content-Type': 'application/json',
+        'X-Real-IP': '192.0.2.1',
+      },
+    })
+  )
 
   const [url, options] = upstream.mock.calls[0]
   expect(url).toMatch(/\/api\/admin\/marketing\/translate$/)

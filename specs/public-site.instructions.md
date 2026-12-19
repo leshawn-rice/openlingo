@@ -1,6 +1,6 @@
 ---
 description: "Public landing and static project site: content structure, deployment distinctions, navigation, localization, and accessible presentation."
-applyTo: "frontend/src/app/page.tsx, frontend/src/components/{LanguageBubbles.tsx,ui/landing-faq.tsx,ui/landing-nav.tsx,billing/**}, docs/**, messages/*.json"
+applyTo: "frontend/src/app/page.tsx, frontend/src/components/{LanguageBubbles.tsx,ui/landing-faq.tsx,ui/landing-nav.tsx}, docs/**, messages/*.json"
 ---
 
 # Public Site
@@ -9,8 +9,8 @@ applyTo: "frontend/src/app/page.tsx, frontend/src/components/{LanguageBubbles.ts
 
 This specification owns the public landing's content and navigation and the separate static project
 overview. `seo.instructions.md` owns metadata, canonical URLs, indexing, and structured data;
-`platform.instructions.md` owns registration and session restoration;
-`subscriptions-freemium.instructions.md` owns pricing, trials, checkout, and access policy.
+`platform.instructions.md` owns registration and session restoration. The application has no paid
+plans, so the landing has no pricing section.
 Shared visual, avatar, and media components belong to `architecture-frontend.instructions.md`.
 
 ## Landing structure
@@ -41,17 +41,16 @@ This list renders on the server independently of avatar readiness.
 
 ## Cloud and self-hosting
 
-A short hero line links to `#modalities`, whose two cards precede pricing:
+A short hero line links to `#modalities`, whose two cards precede the FAQ:
 
-- FreeLingo Cloud describes managed hosting, updates and AI/voice within plan limits. Its link goes
-  explicitly to `https://freelingo.app/login`, independently of the current instance's registration
+- OpenLingo Cloud describes managed hosting, updates and AI/voice within plan limits. Its link goes
+  explicitly to `https://openlingo.app/login`, independently of the current instance's registration
   or session state.
 - Self-hosting identifies AGPL-3.0 software, operator-owned maintenance, and infrastructure/provider
-  costs. Its installation link goes to the repository's `#quick-start`.
+  costs. Its installation link goes to `SOURCE_URL#quick-start` (`frontend/src/lib/seo.ts`).
 
 The comparison distinguishes the current installation's main action from the official Cloud link and
-states that accounts and progress are installation-specific. Stripe availability is not evidence that
-an installation is the official Cloud service. The cards render without reveal gating.
+states that accounts and progress are installation-specific. The cards render without reveal gating.
 
 ## Entry actions and configuration
 
@@ -59,32 +58,20 @@ Hero and end-of-journey CTAs share the same destination: `/dashboard` when a ref
 `/register` for anonymous visitors when registration is open, otherwise `/login`. Cookie presence
 selects navigation; it does not establish a valid authenticated session.
 
-The landing revalidates `/api/config` hourly and passes `allowRegistration` to pricing. Registration
+The landing revalidates `/api/config` hourly to read `allowRegistration`. Registration
 form gating, invitation preservation through legal pages, and backend validation are defined in
 `platform.instructions.md`.
 
-Anonymous signup copy invites visitors to start learning free. With Stripe enabled, both signup CTAs
-clarify that registration needs no card. The public `freemium_trial_enabled` flag determines whether
-copy describes initial Premium access followed by limited free access or limited free access directly.
-It does not promise a fixed signup-trial duration: public config omits `FREEMIUM_TRIAL_DAYS`.
-That period is independent of the optional Stripe subscription trial; a missing Stripe trial duration
-defaults to zero on the landing. Trial eligibility and checkout behavior remain defined by the billing
-specification. Reviews use the publication contract in `reviews.instructions.md`.
+Anonymous signup copy invites visitors to start learning free. Reviews use the publication contract
+in `reviews.instructions.md`.
 
-For visitors with a session, the subscription check uses a reserved loading region inside pricing.
-The rest of the landing remains available to pointer and keyboard navigation. Subscription results
-from an obsolete session or an unmounted pricing section cannot update its presentation. The check
-continues to use the session-restoration and billing contracts owned by the platform and subscription
-specifications.
-
-A failed subscription lookup or a missing trial-eligibility field does not advertise a subscription
-trial to a visitor with a session. Pricing keeps ordinary plan selection available while eligibility
-is unknown. Billing copy and price-comparison rules belong to `subscriptions-freemium.instructions.md`.
+The footer's source-code link uses `SOURCE_URL` so every user of a hosted, modified instance is offered
+its corresponding source, as required by AGPL-3.0 §13.
 
 ## FAQ, localization, and accessibility
 
 `LandingFAQ` uses `landing.faq`, separately from the authenticated `faq` catalog. Its six questions
-cover deployment modes, free signup versus the card-based Premium trial, self-hosting requirements,
+cover deployment modes, free signup, self-hosting requirements,
 storage and external processing, study languages, and the learning journey. Answers remain in the
 rendered HTML, with inactive panels hidden; buttons expose `aria-expanded`, `aria-controls`, and
 labelled answer regions. Measurement behavior belongs to `umami.instructions.md`.
@@ -102,7 +89,7 @@ never raw server error details.
 `docs/index.html` is a separate English project site, not another application route. It presents a
 general overview, feature cards, deployment comparison, and open-source/licensing section. It shares
 the landing's Cloud/self-hosted terminology, learning journey, and operational distinctions without
-duplicating dynamic prices or trial durations. Its CTAs lead to FreeLingo Cloud and the repository
+duplicating dynamic values. Its CTAs lead to OpenLingo Cloud and the repository
 installation guide.
 
 Its hero follows the landing's two-column desktop layout and stacked mobile order, with the same

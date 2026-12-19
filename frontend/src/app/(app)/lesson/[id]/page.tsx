@@ -14,7 +14,7 @@ import { Check, Diff, X } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
 import { useProgressStore } from '@/store/progress'
 import { useLanguageStore, waitForLanguageSwitch } from '@/store/language'
-import { useAuthStore, isSubscribed, isFreemiumTrialActive } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { getGrammarTopics, type GrammarTopic } from '@/data/grammar'
 import { AudioPlayer } from '@/components/ui/AudioPlayer'
 import { ExerciseAudioPlayer } from '@/components/ui/exercise-audio-player'
@@ -24,21 +24,11 @@ import { LessonVoicePracticeButton } from '@/components/lesson/LessonVoicePracti
 import { QuestionTranslation } from '@/components/lesson/QuestionTranslation'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 import { PageLoading } from '@/components/ui/page-loading'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { useFreemiumStore } from '@/store/freemium'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
-import {
-  getFreemiumAccessFailure,
-  useFreemiumAccessRecovery,
-} from '@/lib/freemium-access'
-import { useConfigStore } from '@/store/config'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
 import {
   ReviewPrompt,
   getReviewPromptDismissal,
 } from '@/components/reviews/ReviewPrompt'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
 import {
   isPlanPositionComplete,
   shouldShowUnitReviewPrompt,
@@ -138,19 +128,6 @@ function LessonContent() {
   const activeLanguage = useLanguageStore((s) => s.activeLanguage)
   const user = useAuthStore((s) => s.user)
   const sessionVersion = useAuthStore((s) => s.sessionVersion)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const fetchFreemium = useFreemiumStore((s) => s.fetchStatus)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const { accessDenied, reportAccessDenied } =
-    useFreemiumAccessRecovery('lessons')
-  const { freemiumTrialActive } = useTrialStatus()
-  const freemiumExhausted =
-    accessDenied ||
-    (stripeEnabled &&
-      !isSubscribed(user, stripeEnabled) &&
-      !freemiumTrialActive &&
-      freemiumStatus &&
-      freemiumStatus.lessons_remaining <= 0)
   const nativeLanguageName = user?.native_language
     ? formatLanguageName(tLang(user.native_language), locale)
     : ''
@@ -182,12 +159,6 @@ function LessonContent() {
       .then(setGrammarTopics)
       .catch(() => setGrammarTopics([]))
   }, [activeLanguage?.code])
-
-  useEffect(() => {
-    if (stripeEnabled && !isSubscribed(user, stripeEnabled)) {
-      fetchFreemium()
-    }
-  }, [stripeEnabled, user, fetchFreemium])
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -515,20 +486,10 @@ function LessonContent() {
         method: 'POST',
       })
       if (!res.ok) {
-        const body: unknown = await res.json().catch(() => null)
         await waitForLanguageSwitch(controller.signal)
         if (!current()) return
-        const access = getFreemiumAccessFailure(res.status, body, 'lessons')
-        if (access === 'exhausted') reportAccessDenied()
-        else setCompletionError(tCommon('errorMessage'))
+        setCompletionError(tCommon('errorMessage'))
         return
-      }
-      if (
-        useAuthStore.getState().sessionVersion === sessionVersion &&
-        !isSubscribed(user, stripeEnabled) &&
-        !isFreemiumTrialActive(user, stripeEnabled)
-      ) {
-        await fetchFreemium(true)
       }
       await waitForLanguageSwitch(controller.signal)
       if (!current()) return
@@ -650,11 +611,6 @@ function LessonContent() {
                 {tCommon('backToDashboard')}
               </Link>
             </div>
-            <PremiumResultOffer
-              feature="lessons"
-              blocked={reviewPromptOpen}
-              className="mt-6"
-            />
           </div>
         </div>
         <ReviewPrompt
@@ -707,7 +663,6 @@ function LessonContent() {
   return (
     <>
       <div className="mx-auto max-w-4xl space-y-4 p-6">
-        {!isReview && <FreemiumQuotaBanner feature="lessons" />}
         {isReview && lesson && (
           <LessonVoicePracticeButton
             lessonId={lesson.id}
@@ -1478,15 +1433,7 @@ function LessonContent() {
                       {completionError}
                     </p>
                   )}
-                  <div
-                    className={
-                      currentExercise === exercises.length - 1 &&
-                      !isReview &&
-                      freemiumExhausted
-                        ? 'flex flex-col items-stretch gap-4'
-                        : 'flex items-center gap-4'
-                    }
-                  >
+                  <div className="flex items-center gap-4">
                     <div className="border-fl-border border px-4 py-2">
                       <span className="text-fl-label text-fl-muted-2 font-mono tracking-widest uppercase">
                         {tCommon('score')}{' '}
@@ -1505,8 +1452,6 @@ function LessonContent() {
                       <Link href="/plan" className="fl-btn-primary">
                         {t('backToPlan')}
                       </Link>
-                    ) : freemiumExhausted ? (
-                      <PaywallBanner feature="lessons" compact />
                     ) : (
                       <button
                         onClick={completeLessonHandler}

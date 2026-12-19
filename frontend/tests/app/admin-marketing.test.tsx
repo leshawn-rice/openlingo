@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,9 +36,12 @@ const admin: User = {
   conversation_max_duration: 0,
   conversation_inactivity_timeout: 0,
 }
-const translations = Object.fromEntries(NATIVE_LANGUAGES.map((code) => [
-  code, { subject: `Subject ${code}`, body: `Body ${code}` },
-]))
+const translations = Object.fromEntries(
+  NATIVE_LANGUAGES.map((code) => [
+    code,
+    { subject: `Subject ${code}`, body: `Body ${code}` },
+  ])
+)
 const campaign = {
   id: '0632e69b-4007-4a47-be79-fa6d7f0f26c7',
   running: false,
@@ -98,7 +109,9 @@ describe('admin marketing', () => {
     const source = { subject: '🐱'.repeat(160), body: '🐱'.repeat(5000) }
     fetchMarketing
       .mockResolvedValueOnce(audience())
-      .mockResolvedValueOnce(Response.json({ translations: { ...translations, es: source } }))
+      .mockResolvedValueOnce(
+        Response.json({ translations: { ...translations, es: source } })
+      )
     show()
     await screen.findByText(/5 \/ 9/)
     input(panel.subject, '🐱'.repeat(161))
@@ -124,7 +137,9 @@ describe('admin marketing', () => {
       .mockResolvedValueOnce(audience())
       .mockResolvedValueOnce(Response.json({ translations: incomplete }))
       .mockResolvedValueOnce(Response.json({ translations }))
-      .mockResolvedValueOnce(Response.json({ subject: 'Reviewed', html: '<p>Reviewed body</p>' }))
+      .mockResolvedValueOnce(
+        Response.json({ subject: 'Reviewed', html: '<p>Reviewed body</p>' })
+      )
     show()
     await writeDraft()
     expect(await screen.findByRole('alert')).toBeVisible()
@@ -132,16 +147,24 @@ describe('admin marketing', () => {
     fireEvent.click(button(panel.translate))
     const selector = await screen.findByLabelText(panel.translations)
     fireEvent.change(selector, { target: { value: 'cs' } })
-    fireEvent.change(screen.getByDisplayValue('Subject cs'), { target: { value: 'Reviewed' } })
+    fireEvent.change(screen.getByDisplayValue('Subject cs'), {
+      target: { value: 'Reviewed' },
+    })
     fireEvent.click(button(panel.preview))
     const frame = await screen.findByTitle(panel.preview)
     expect(frame).toHaveAttribute('sandbox', '')
     expect(frame).toHaveAttribute('srcdoc', '<p>Reviewed body</p>')
-    expect(JSON.parse(String(callsTo(`${prefix}/preview`)[0][1]?.body))).toEqual({
-      locale: 'cs', subject: 'Reviewed', body: 'Body cs',
+    expect(
+      JSON.parse(String(callsTo(`${prefix}/preview`)[0][1]?.body))
+    ).toEqual({
+      locale: 'cs',
+      subject: 'Reviewed',
+      body: 'Body cs',
     })
     expect(button(panel.openSend)).toBeEnabled()
-    fireEvent.change(screen.getAllByLabelText(panel.subject)[0], { target: { value: 'New original' } })
+    fireEvent.change(screen.getAllByLabelText(panel.subject)[0], {
+      target: { value: 'New original' },
+    })
     expect(screen.queryByTitle(panel.preview)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(panel.translations)).not.toBeInTheDocument()
     expect(button(panel.openSend)).toBeDisabled()
@@ -594,7 +617,8 @@ describe('admin marketing', () => {
     const discard = Promise.withResolvers<Response>()
     fetchMarketing.mockImplementation(async (url, options) => {
       if (url === `${prefix}/audience`) return audience()
-      if (url === campaignPath && options?.method === 'DELETE') return discard.promise
+      if (url === campaignPath && options?.method === 'DELETE')
+        return discard.promise
       if (url === campaignPath) return Response.json(campaign)
       throw new Error('Unexpected request')
     })
@@ -605,7 +629,10 @@ describe('admin marketing', () => {
     await act(async () => discard.resolve(new Response(null, { status: 204 })))
     expect(screen.getByLabelText(panel.subject)).toHaveValue('')
     expect(sessionStorage.length).toBe(0)
-    expect(callsTo(campaignPath).map(([, opts]) => opts?.method)).toEqual(['GET', 'DELETE'])
+    expect(callsTo(campaignPath).map(([, opts]) => opts?.method)).toEqual([
+      'GET',
+      'DELETE',
+    ])
   })
 
   it('keeps unsent lots available after an interrupted batch and counts only deliverable recipients', async () => {
@@ -621,7 +648,8 @@ describe('admin marketing', () => {
     sessionStorage.setItem(`admin-marketing:${admin.id}`, campaign.id)
     fetchMarketing.mockImplementation(async (url) => {
       if (url === `${prefix}/audience`) return audience()
-      if (url === campaignPath || url === `${campaignPath}/send`) return Response.json(interrupted)
+      if (url === campaignPath || url === `${campaignPath}/send`)
+        return Response.json(interrupted)
       throw new Error('Unexpected request')
     })
     show()
@@ -635,7 +663,9 @@ describe('admin marketing', () => {
     await act(async () => {
       fireEvent.click(button(formatPanel('confirmSend', { count: 3 })))
     })
-    expect(JSON.parse(String(callsTo(`${campaignPath}/send`)[0][1]?.body))).toEqual({ locales: ['es'] })
+    expect(
+      JSON.parse(String(callsTo(`${campaignPath}/send`)[0][1]?.body))
+    ).toEqual({ locales: ['es'] })
   })
 
   it('drops a late preparation response when the active account changes', async () => {
@@ -650,7 +680,9 @@ describe('admin marketing', () => {
     await writeDraft()
     await screen.findByLabelText(panel.translations)
     fireEvent.click(button(panel.openSend))
-    act(() => useAuthStore.setState({ user: { ...admin, id: 11 }, sessionVersion: 2 }))
+    act(() =>
+      useAuthStore.setState({ user: { ...admin, id: 11 }, sessionVersion: 2 })
+    )
     await act(async () => preparing.resolve(Response.json(campaign)))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText(panel.subject)).toHaveValue('')

@@ -3,14 +3,8 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import {
-  CreditCard,
-  GraduationCap,
-  SlidersHorizontal,
-  User,
-} from 'lucide-react'
+import { GraduationCap, SlidersHorizontal, User } from 'lucide-react'
 import { useConfigStore } from '@/store/config'
-import { PageLoading } from '@/components/ui/page-loading'
 import {
   SettingsNav,
   SettingsPageHeader,
@@ -21,12 +15,9 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const locale = useLocale()
   const t = useTranslations('settings')
   const tCommon = useTranslations('common')
-  const tOffer = useTranslations('premiumOffer')
   const loaded = useConfigStore((s) => s.loaded)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
   const load = useConfigStore((s) => s.load)
   const [failed, setFailed] = useState(false)
-  const showPlan = loaded && stripeEnabled
   const collator = new Intl.Collator(locale)
   const sections = [
     { href: '/settings/account', label: t('accountPrivacy'), icon: User },
@@ -37,13 +28,6 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
     },
     { href: '/settings/studies', label: t('studies'), icon: GraduationCap },
   ]
-  if (showPlan) {
-    sections.push({
-      href: '/settings/plan',
-      label: tOffer('planSection'),
-      icon: CreditCard,
-    })
-  }
   sections.sort((a, b) => collator.compare(a.label, b.label))
   const current = sections.find((item) => item.href === pathname)
 
@@ -85,8 +69,6 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
             {tCommon('retry')}
           </button>
         </div>
-      ) : pathname === '/settings/plan' && !showPlan ? (
-        <PageLoading fullScreen={false} />
       ) : null}
       {children}
     </div>

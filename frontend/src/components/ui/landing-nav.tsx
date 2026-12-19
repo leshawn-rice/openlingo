@@ -5,14 +5,11 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Menu, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useLandingSubscription } from '@/hooks/useLandingSubscription'
 
 interface LandingNavProps {
   hasSession: boolean
-  stripeEnabled: boolean
   navFeatures: string
   navReviews: string
-  navPricing: string
   navFAQ: string
   showReviews: boolean
   signIn: string
@@ -21,10 +18,8 @@ interface LandingNavProps {
 
 export function LandingNav({
   hasSession,
-  stripeEnabled,
   navFeatures,
   navReviews,
-  navPricing,
   navFAQ,
   showReviews,
   signIn,
@@ -32,9 +27,6 @@ export function LandingNav({
 }: LandingNavProps) {
   const tCommon = useTranslations('common')
   const [open, setOpen] = useState(false)
-  const lookup = useLandingSubscription(stripeEnabled && hasSession)
-  const showPricing =
-    stripeEnabled && (!hasSession || lookup?.subscribed === false)
 
   const links = (
     <>
@@ -52,15 +44,6 @@ export function LandingNav({
           className="fl-btn-text fl-btn-compact justify-start"
         >
           {navReviews}
-        </a>
-      )}
-      {showPricing && (
-        <a
-          href="#pricing"
-          onClick={() => setOpen(false)}
-          className="fl-btn-text fl-btn-compact justify-start"
-        >
-          {navPricing}
         </a>
       )}
       <a
@@ -84,9 +67,9 @@ export function LandingNav({
     <nav className="border-fl-border bg-fl-bg/80 sticky top-0 z-10 border-b backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
         <div className="flex items-center gap-3">
-          <Image src="/logo.png" alt="FreeLingo" width={28} height={28} />
+          <Image src="/logo.png" alt="OpenLingo" width={28} height={28} />
           <span className="text-fl-fg font-code text-sm font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </span>
         </div>
 

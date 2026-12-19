@@ -11,25 +11,15 @@ import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api'
 import type { ExerciseContext } from '@/lib/exercise-generation'
 import { useExerciseGeneration } from '@/hooks/useExerciseGeneration'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
 import { useExerciseAnalytics } from '@/hooks/useExerciseAnalytics'
 import { useLanguageStore, waitForLanguageSwitch } from '@/store/language'
-import { FreemiumQuotaBanner } from '@/components/billing/FreemiumQuotaBanner'
-import { PaywallBanner } from '@/components/billing/PaywallBanner'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
-import { MaintenanceGate } from '@/components/billing/MaintenanceBanner'
+import { MaintenanceGate } from '@/components/MaintenanceBanner'
 import { type ListeningExercise } from '@/types/api'
 import { WordTooltip, useWordSave } from '@/components/ui/WordTooltip'
 import { PageLoading } from '@/components/ui/page-loading'
 import NoPlanBanner from '@/components/plan/NoPlanBanner'
 import { ExerciseGenerationLoading } from '@/components/ui/exercise-generation-loading'
-import { useFreemiumStore } from '@/store/freemium'
-import {
-  getFreemiumAccessFailure,
-  useFreemiumAccessRecovery,
-} from '@/lib/freemium-access'
-import { useConfigStore } from '@/store/config'
-import { useAuthStore, isSubscribed, isFreemiumTrialActive } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { Pagination } from '@/components/ui/pagination'
 import { ExerciseAudioPlayer } from '@/components/ui/exercise-audio-player'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
@@ -119,9 +109,7 @@ function ListeningPage() {
   const [historyTotal, setHistoryTotal] = useState(0)
   const [historyPage, setHistoryPage] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyFailure, setHistoryFailure] = useState<
-    'exhausted' | 'unavailable' | 'failed' | null
-  >(null)
+  const [historyFailure, setHistoryFailure] = useState<'failed' | null>(null)
   const historyRequest = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     setHistory([])
@@ -143,27 +131,6 @@ function ListeningPage() {
   ])
   const [error, setError] = useState('')
 
-  const user = useAuthStore((s) => s.user)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const fetchFreemium = useFreemiumStore((s) => s.fetchStatus)
-  const decrementFreemium = useFreemiumStore((s) => s.decrement)
-  const freemiumStatus = useFreemiumStore((s) => s.status)
-  const { accessDenied, reportAccessDenied } =
-    useFreemiumAccessRecovery('listening')
-  const { freemiumTrialActive } = useTrialStatus()
-  const freemiumExhausted =
-    accessDenied ||
-    (stripeEnabled &&
-      !isSubscribed(user, stripeEnabled) &&
-      !freemiumTrialActive &&
-      freemiumStatus &&
-      freemiumStatus.listening_remaining <= 0)
-
-  useEffect(() => {
-    if (stripeEnabled && !isSubscribed(user, stripeEnabled)) {
-      fetchFreemium()
-    }
-  }, [stripeEnabled, user, fetchFreemium])
   const [submitting, setSubmitting] = useState(false)
   const [reviewPromptOpen, setReviewPromptOpen] = useState(false)
   const attemptRequest = useRef<AbortController | null>(null)
@@ -227,7 +194,6 @@ function ListeningPage() {
     setPageState,
     setError,
     dismissTooltip,
-    onAccessDenied: reportAccessDenied,
   })
 
   function handleGenerate() {
@@ -254,20 +220,6 @@ function ListeningPage() {
     attemptRequest.current = controller
     setSubmitting(true)
     setError('')
-    let quotaConfirmed = false
-    const quotaAtStart = useFreemiumStore.getState().status
-    let reconciliationStarted = false
-    const tracksQuota =
-      !isSubscribed(user, stripeEnabled) &&
-      !isFreemiumTrialActive(user, stripeEnabled)
-    const sameSession = () =>
-      useAuthStore.getState().sessionVersion === sessionVersion
-    const reconcileQuota = () => {
-      if (tracksQuota && sameSession() && !reconciliationStarted) {
-        reconciliationStarted = true
-        void fetchFreemium(true)
-      }
-    }
     try {
       const res = await apiFetch('/api/listening/attempt', {
         method: 'POST',
@@ -282,32 +234,17 @@ function ListeningPage() {
         }),
       })
       if (!res.ok) {
-        if (res.status >= 500 || res.status === 408) reconcileQuota()
         const d = (await res.json().catch(() => ({}))) as { detail?: unknown }
         await waitForLanguageSwitch(controller.signal)
         if (!current()) return
-        const access = getFreemiumAccessFailure(res.status, d, 'listening')
-        if (access === 'exhausted') {
-          reportAccessDenied()
-          return
-        }
         setError(
-          access === 'unavailable'
-            ? tGeneration('unavailable')
-            : d.detail === 'study_context_changed'
-              ? tGeneration('contextChanged')
-              : d.detail === 'already_attempted'
-                ? t('alreadyAttempted')
-                : t('errorSubmit')
+          d.detail === 'study_context_changed'
+            ? tGeneration('contextChanged')
+            : d.detail === 'already_attempted'
+              ? t('alreadyAttempted')
+              : t('errorSubmit')
         )
         return
-      }
-      quotaConfirmed = true
-      if (tracksQuota && sameSession()) {
-        // A newer snapshot may already include this POST's consumption.
-        if (useFreemiumStore.getState().status === quotaAtStart)
-          decrementFreemium('listening_remaining')
-        else reconcileQuota()
       }
       const data = (await res.json()) as SubmitResult
       await waitForLanguageSwitch(controller.signal)
@@ -320,7 +257,6 @@ function ListeningPage() {
         setReviewPromptOpen(true)
       }
     } catch {
-      if (!quotaConfirmed) reconcileQuota()
       await waitForLanguageSwitch(controller.signal)
       if (current()) setError(t('errorSubmit'))
     } finally {
@@ -369,12 +305,9 @@ function ListeningPage() {
         }
       )
       if (!res.ok) {
-        const body: unknown = await res.json().catch(() => null)
         await waitForLanguageSwitch(controller.signal)
         if (!current()) return
-        const access = getFreemiumAccessFailure(res.status, body, 'listening')
-        setHistoryFailure(access ?? 'failed')
-        if (access === 'exhausted') reportAccessDenied()
+        setHistoryFailure('failed')
         return
       }
       const data = (await res.json()) as {
@@ -436,15 +369,9 @@ function ListeningPage() {
           <PageLoading fullScreen={false} className="block p-5" />
         ) : historyFailure ? (
           <div className="space-y-4">
-            {historyFailure === 'exhausted' ? (
-              accessDenied && <PaywallBanner feature="listening" compact />
-            ) : (
-              <p role="alert" className="text-fl-error-fg text-sm">
-                {historyFailure === 'unavailable'
-                  ? tGeneration('unavailable')
-                  : t('errorLoading')}
-              </p>
-            )}
+            <p role="alert" className="text-fl-error-fg text-sm">
+              {t('errorLoading')}
+            </p>
             <button
               onClick={() => loadHistory(historyPage)}
               className="fl-btn-secondary"
@@ -668,11 +595,7 @@ function ListeningPage() {
 
         {/* Actions */}
         <div className="flex gap-3 pt-1">
-          <button
-            onClick={loadNext}
-            disabled={!!freemiumExhausted}
-            className="fl-btn-primary flex-1"
-          >
+          <button onClick={loadNext} className="fl-btn-primary flex-1">
             {t('nextExercise')}
           </button>
           <button onClick={() => loadHistory(0)} className="fl-btn-secondary">
@@ -695,16 +618,6 @@ function ListeningPage() {
               wordSaveError: tCommon('wordSaveError'),
             }}
           />
-        )}
-        {!isReplay && result.sessionVersion === sessionVersion && (
-          <PremiumResultOffer
-            feature="listening"
-            blocked={reviewPromptOpen}
-            accessExhausted={!!freemiumExhausted}
-          />
-        )}
-        {isReplay && freemiumExhausted && (
-          <PaywallBanner feature="listening" compact />
         )}
         <ReviewPrompt
           open={reviewPromptOpen}
@@ -734,22 +647,17 @@ function ListeningPage() {
           </p>
         )}
 
-        <FreemiumQuotaBanner feature="listening" className="mb-4" />
-
-        {freemiumExhausted && <PaywallBanner feature="listening" compact />}
-        {(needsContext || !freemiumExhausted) && (
-          <div className="border-fl-border bg-fl-surface flex flex-col items-center gap-5 border p-8 text-center">
-            <p className="text-fl-muted-2 font-mono text-xs tracking-wide">
-              {t('noExercises')}
-            </p>
-            <button
-              onClick={needsContext ? loadNext : handleGenerate}
-              className={needsContext ? 'fl-btn-secondary' : 'fl-btn-primary'}
-            >
-              {needsContext ? tCommon('retry') : t('generate')}
-            </button>
-          </div>
-        )}
+        <div className="border-fl-border bg-fl-surface flex flex-col items-center gap-5 border p-8 text-center">
+          <p className="text-fl-muted-2 font-mono text-xs tracking-wide">
+            {t('noExercises')}
+          </p>
+          <button
+            onClick={needsContext ? loadNext : handleGenerate}
+            className={needsContext ? 'fl-btn-secondary' : 'fl-btn-primary'}
+          >
+            {needsContext ? tCommon('retry') : t('generate')}
+          </button>
+        </div>
       </div>
     )
   }
@@ -775,9 +683,6 @@ function ListeningPage() {
         </button>
       </div>
 
-      <FreemiumQuotaBanner feature="listening" />
-
-      {freemiumExhausted && <PaywallBanner feature="listening" compact />}
       {/* Topic */}
       <div className="border-fl-border bg-fl-surface border px-4 py-3">
         <p className="text-fl-label text-fl-muted-3 font-mono tracking-widest uppercase">
@@ -830,7 +735,7 @@ function ListeningPage() {
       <button
         onClick={handleSubmit}
         aria-busy={submitting}
-        disabled={!allAnswered || submitting || !!freemiumExhausted}
+        disabled={!allAnswered || submitting}
         className="fl-btn-primary w-full"
       >
         {submitting ? tCommon('checking') : t('submit')}
@@ -855,7 +760,6 @@ function ListeningPage() {
   )
 }
 
-// Export — Freemium compatible (no hard paywall)
 // ---------------------------------------------------------------------------
 
 export default function ListeningPageWrapper() {

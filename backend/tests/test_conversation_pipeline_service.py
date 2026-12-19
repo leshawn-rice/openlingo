@@ -1733,7 +1733,7 @@ async def test_cleanup_cancels_timer_tasks() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("duration", "limit", "warning_latency"),
-    [(120, None, 2.5), (60, "freemium", 0), (30, "weekly", 7.5), (1, "daily", 1)],
+    [(120, None, 2.5), (60, "daily", 0), (30, "weekly", 7.5), (1, "daily", 1)],
 )
 async def test_duration_warning_uses_remaining_time(duration, limit, warning_latency) -> None:
     pipeline = _make_pipeline(max_duration=duration, duration_limit=limit)

@@ -78,7 +78,7 @@ describe('public SEO contract', () => {
         expect(page.openGraph).toMatchObject({
           url: page.alternates?.canonical,
           description: page.description,
-          siteName: 'FreeLingo',
+          siteName: 'OpenLingo',
           locale:
             expectedOpenGraphLocales[locale] ??
             expect.stringMatching(new RegExp(`^${locale}_[A-Z]{2}$`)),
@@ -93,7 +93,7 @@ describe('public SEO contract', () => {
   )
 
   it('excludes account pages and avoids fabricated sitemap freshness', async () => {
-    expect(String(rootMetadata.metadataBase)).toBe('https://freelingo.app/')
+    expect(String(rootMetadata.metadataBase)).toBe('https://openlingo.app/')
     expect(rootMetadata.robots).toEqual({ index: false, follow: true })
     expect(rootMetadata.alternates).toBeUndefined()
     expect(rootMetadata.openGraph).toBeUndefined()
@@ -150,7 +150,7 @@ describe('public SEO contract', () => {
         disallowed.some((prefix) => prefix && path.startsWith(prefix))
       ).toBe(false)
     }
-    expect(robots().sitemap).toBe('https://freelingo.app/sitemap.xml')
+    expect(robots().sitemap).toBe('https://openlingo.app/sitemap.xml')
     expect(disallowed).toContain('/api/')
     const files = readdirSync(app, {
       recursive: true,

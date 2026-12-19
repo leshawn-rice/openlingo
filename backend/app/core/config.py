@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings
@@ -11,7 +11,6 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, ge=1)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, ge=1)
     ALLOW_REGISTRATION: bool = True
-    FIRST_USER_IS_ADMIN: bool = True
     BLOCKED_EMAIL_DOMAINS: list[str] = []
     LLM_PROVIDER: Literal["ollama", "openai", "anthropic", "deepseek"] = "ollama"
     OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
@@ -49,59 +48,13 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = False
     LOG_LEVEL: str = "INFO"
 
-    # Default AI usage quotas for new/subscribed users. A quota value of 0 means unlimited.
+    # Default AI usage quotas for new users. A quota value of 0 means unlimited.
     DEFAULT_CONVERSATION_MAX_DURATION: int = 1800
     DEFAULT_CONVERSATION_INACTIVITY_TIMEOUT: int = 180
     DEFAULT_CONVERSATION_WEEKLY_SESSIONS: int = 0
     DEFAULT_CONVERSATION_DAILY_MINUTES: int = 30
     DEFAULT_CONVERSATION_WEEKLY_MINUTES: int = 60
     DEFAULT_MONTHLY_TOKENS_LIMIT: int = 1_000_000
-    ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS: int = 300
-
-    # Freemium quotas for unsubscribed users when STRIPE_ENABLED=true.
-    # A quota value of 0 means the feature is entirely blocked for free users.
-    FREEMIUM_CHAT_DAILY_MESSAGES: int = 5
-    FREEMIUM_LESSONS_DAILY: int = 1
-    FREEMIUM_LISTENING_WEEKLY: int = 1
-    FREEMIUM_READING_WEEKLY: int = 1
-    FREEMIUM_GAMES_DAILY: int = 1
-    FREEMIUM_GRAMMAR_PRACTICE_DAILY: int = 1
-    FREEMIUM_SITUATIONS_WEEKLY: int = 1
-    FREEMIUM_VOICE_WEEKLY_MINUTES: int = 3
-    FREEMIUM_TRIAL_ENABLED: bool = True
-    FREEMIUM_TRIAL_DAYS: int = 3
-
-    # Stripe (for paid plans and billing management)
-    STRIPE_ENABLED: bool = False
-    STRIPE_SECRET_KEY: str = ""
-    STRIPE_WEBHOOK_SECRET: str = ""
-    STRIPE_PRICE_MONTHLY: str = ""
-    STRIPE_PRICE_YEARLY: str = ""
-    STRIPE_TRIAL_DAYS: int = 7
-    STRIPE_BASE_URL: str = "http://localhost:3000"
-
-    # Optional authority for Premium entitlements; Stripe still owns web checkout.
-    REVENUECAT_ENABLED: bool = False
-    REVENUECAT_API_KEY: str = ""
-    REVENUECAT_WEBHOOK_AUTHORIZATION: str = ""
-    REVENUECAT_ENTITLEMENT_ID: str = "premium"
-    REVENUECAT_ENVIRONMENT: Literal["PRODUCTION", "SANDBOX"] = "PRODUCTION"
-    REVENUECAT_SANDBOX_USER_IDS: set[Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]] = (
-        Field(default_factory=set)
-    )
-    REVENUECAT_STRIPE_PUBLIC_API_KEY: str = ""
-
-    def validate_revenuecat(self) -> None:
-        if not (self.STRIPE_ENABLED and self.REVENUECAT_ENABLED):
-            return
-        required = (
-            "REVENUECAT_API_KEY",
-            "REVENUECAT_WEBHOOK_AUTHORIZATION",
-            "REVENUECAT_ENTITLEMENT_ID",
-        )
-        missing = [name for name in required if not getattr(self, name).strip()]
-        if missing:
-            raise ValueError(f"RevenueCat requires: {', '.join(missing)}")
 
     def require_llm_model(self) -> str:
         model_setting = f"{self.LLM_PROVIDER.upper()}_MODEL"
@@ -109,12 +62,6 @@ class Settings(BaseSettings):
         if not model:
             raise ValueError(f"LLM_PROVIDER={self.LLM_PROVIDER} requires {model_setting} to be set")
         return model
-
-    # Display prices (shown on landing page and paywall banner)
-    PRICE_MONTHLY: float = 0.0
-    PRICE_YEARLY: float = 0.0
-    TOTAL_PRICE_MONTHLY: float = 0.0
-    TOTAL_PRICE_YEARLY: float = 0.0
 
     # Shared Umami configuration; both values are required to send backend events.
     NEXT_PUBLIC_UMAMI_SCRIPT_URL: str = ""
@@ -127,7 +74,7 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
-    SMTP_FROM: str = "noreply@freelingo.app"
+    SMTP_FROM: str = "noreply@openlingo.app"
     SMTP_TLS: bool = True
     SMTP_SSL: bool = False
     APP_BASE_URL: str = "http://localhost:3000"
@@ -191,32 +138,6 @@ class Settings(BaseSettings):
     def validate_default_inactivity_timeout(cls, value: int) -> int:
         if value not in (60, 180, 300):
             raise ValueError("DEFAULT_CONVERSATION_INACTIVITY_TIMEOUT must be 60, 180, or 300")
-        return value
-
-    @field_validator(
-        "FREEMIUM_CHAT_DAILY_MESSAGES",
-        "FREEMIUM_LESSONS_DAILY",
-        "FREEMIUM_LISTENING_WEEKLY",
-        "FREEMIUM_READING_WEEKLY",
-        "FREEMIUM_GAMES_DAILY",
-        "FREEMIUM_GRAMMAR_PRACTICE_DAILY",
-        "FREEMIUM_SITUATIONS_WEEKLY",
-        "FREEMIUM_VOICE_WEEKLY_MINUTES",
-        "FREEMIUM_TRIAL_DAYS",
-    )
-    @classmethod
-    def validate_freemium_quotas(cls, value: int) -> int:
-        if value < 0:
-            raise ValueError("Freemium quota values must be >= 0")
-        return value
-
-    @field_validator("ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS")
-    @classmethod
-    def validate_trial_duration(cls, value: int) -> int:
-        if value <= 0:
-            raise ValueError("ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS must be greater than 0")
-        if value > 1800:
-            raise ValueError("ASSESSMENT_VOICE_TRIAL_DURATION_SECONDS must not exceed 1800")
         return value
 
     model_config = {"env_file": ".env"}

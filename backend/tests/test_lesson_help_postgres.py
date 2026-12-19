@@ -64,7 +64,6 @@ async def seed(sessions, *, regenerate):
             native_language="es",
             target_language="en-GB",
             # Real access/usage checks need neither Stripe nor Redis for this user.
-            subscription_status="active",
         )
         db.add(user)
         await db.flush()

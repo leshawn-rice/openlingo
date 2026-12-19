@@ -6,7 +6,6 @@ import { useTranslations } from 'next-intl'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PageLoading } from '@/components/ui/page-loading'
-import { useFreemiumStore } from '@/store/freemium'
 import {
   practiceRequest,
   PracticeRequestError,
@@ -142,7 +141,6 @@ function SessionContent({ sessionId }: { sessionId: string }) {
             } catch {
               /* The URL remains the durable recovery identity. */
             }
-            void useFreemiumStore.getState().fetchStatus(true)
             return
           }
           if (!anchored) {

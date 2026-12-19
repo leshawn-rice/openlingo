@@ -20,14 +20,8 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 vi.mock('@/lib/api', () => ({ apiFetch: mocks.apiFetch }))
-vi.mock('@/components/billing/MaintenanceBanner', () => ({
+vi.mock('@/components/MaintenanceBanner', () => ({
   MaintenanceGate: ({ children }: { children: ReactNode }) => children,
-}))
-vi.mock('@/components/billing/PaywallBanner', () => ({
-  PaywallBanner: () => null,
-}))
-vi.mock('@/components/billing/FreemiumQuotaBanner', () => ({
-  FreemiumQuotaBanner: () => null,
 }))
 vi.mock('@/components/ui/AudioPlayer', () => ({
   AudioPlayer: (props: object) => {
@@ -82,7 +76,6 @@ import ChatPage from '@/app/(app)/chat/page'
 import { getLanguageByCode } from '@/lib/target-languages'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
 import { useLanguageStore } from '@/store/language'
 
 function startSession(id: number) {
@@ -93,7 +86,6 @@ function startSession(id: number) {
     displayName: 'Learner',
     role: 'user',
     avatar: null,
-    subscription_status: 'active',
     conversation_max_duration: 300,
     conversation_inactivity_timeout: 30,
   })
@@ -174,7 +166,6 @@ describe('chat memory stream', () => {
   beforeEach(() => {
     useAuthStore.setState(useAuthStore.getInitialState(), true)
     useConfigStore.setState(useConfigStore.getInitialState(), true)
-    useFreemiumStore.setState(useFreemiumStore.getInitialState(), true)
     useLanguageStore.setState(
       {
         ...useLanguageStore.getInitialState(),
@@ -411,7 +402,8 @@ describe('chat memory stream', () => {
     mocks.apiFetch.mockImplementation((path: string, options?: RequestInit) => {
       if (options?.method === 'DELETE') return remove(path)
       if (path === '/api/chat/conversations') {
-        const remaining = remove.mock.calls.length === 2 ? [conversations[0]] : conversations
+        const remaining =
+          remove.mock.calls.length === 2 ? [conversations[0]] : conversations
         return Promise.resolve(jsonResponse(remaining))
       }
       return Promise.resolve(historyResponse('Keep A'))

@@ -15,8 +15,6 @@ import { getLanguageByCode } from '@/lib/target-languages'
 import { mapUser } from '@/lib/mappers'
 import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
-import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
 
 const mocks = vi.hoisted(() => ({
   query: '',
@@ -44,16 +42,8 @@ vi.mock('next-intl', () => {
   return { useTranslations: () => translate, useLocale: () => 'en' }
 })
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }))
-vi.mock('@/components/billing/MaintenanceBanner', () => ({
+vi.mock('@/components/MaintenanceBanner', () => ({
   MaintenanceGate: ({ children }: { children: React.ReactNode }) => children,
-}))
-vi.mock('@/components/billing/FreemiumQuotaBanner', () => ({
-  FreemiumQuotaBanner: () => null,
-}))
-vi.mock('@/components/billing/PaywallBanner', () => ({
-  PaywallBanner: ({ feature }: { feature: string }) => (
-    <div data-testid="paywall">{feature}</div>
-  ),
 }))
 vi.mock('@/components/plan/NoPlanBanner', () => ({
   default: () => <a href="/assessment">no-plan</a>,
@@ -83,24 +73,6 @@ const catalog = {
     ids.map((id) => ({ id, category }))
   ),
 }
-const quota = {
-  trial_active: false,
-  trial_ends_at: null,
-  chat_remaining: 5,
-  chat_limit: 5,
-  lessons_remaining: 3,
-  lessons_limit: 3,
-  reading_remaining: 3,
-  reading_limit: 3,
-  listening_remaining: 3,
-  listening_limit: 3,
-  games_remaining: 3,
-  games_limit: 3,
-  voice_remaining_seconds: 300,
-  voice_limit_seconds: 300,
-  situations_remaining: 3,
-  situations_limit: 3,
-}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -122,7 +94,6 @@ beforeEach(() => {
       id: 1,
       username: 'learner',
       role: 'user',
-      subscription_status: 'none',
     }),
   })
   useLanguageStore.setState({
@@ -132,16 +103,6 @@ beforeEach(() => {
     needsRefresh: false,
     invalidationVersion: 0,
     fetchLanguages: vi.fn().mockResolvedValue(false),
-  })
-  useConfigStore.setState({
-    stripeEnabled: true,
-    freemiumTrialEnabled: true,
-  })
-  useFreemiumStore.setState({
-    status: quota,
-    loaded: true,
-    lastFetch: Date.now(),
-    fetchStatus: vi.fn().mockResolvedValue(undefined),
   })
   vi.mocked(apiFetch).mockImplementation(
     async () => new Response(JSON.stringify(catalog))
@@ -337,63 +298,6 @@ describe('Situations catalog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('loadError')
     expect(screen.queryByText('no-plan')).toBeNull()
   })
-
-  it.each(['situations', 'voice'] as const)(
-    'respects the independent %s allowance',
-    async (feature) => {
-      useFreemiumStore.setState({
-        status: {
-          ...quota,
-          ...(feature === 'situations'
-            ? { situations_remaining: 0 }
-            : { voice_remaining_seconds: 0 }),
-        },
-      })
-      render(<SituationsCatalog />)
-      expect(await screen.findByTestId('paywall')).toHaveTextContent(feature)
-      expect(
-        screen.getByRole('button', {
-          name: 'start: A hotel problem',
-        })
-      ).toBeDisabled()
-      expect(mocks.push).not.toHaveBeenCalled()
-    }
-  )
-
-  it.each(['subscription', 'trial', 'self-hosted'] as const)(
-    'retains the %s feature exemption',
-    async (access) => {
-      useFreemiumStore.setState({
-        status: {
-          ...quota,
-          situations_remaining: 0,
-          voice_remaining_seconds: 0,
-        },
-      })
-      if (access === 'self-hosted')
-        useConfigStore.setState({ stripeEnabled: false })
-      else
-        useAuthStore.setState({
-          user: {
-            ...useAuthStore.getState().user!,
-            ...(access === 'subscription'
-              ? { subscription_status: 'active' as const }
-              : {
-                  freemium_trial_ends_at: new Date(
-                    Date.now() + 86_400_000
-                  ).toISOString(),
-                }),
-          },
-        })
-      render(<SituationsCatalog />)
-      expect(
-        await screen.findByRole('button', {
-          name: 'start: A hotel problem',
-        })
-      ).toBeEnabled()
-      expect(screen.queryByTestId('paywall')).toBeNull()
-    }
-  )
 })
 
 describe('Situations voice entry', () => {
@@ -455,30 +359,6 @@ describe('Situations voice entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'retry' }))
     expect(await screen.findByText('voice-mode')).toBeInTheDocument()
   })
-
-  it.each(['situations', 'voice'] as const)(
-    'requires a fresh start action after the exhausted %s allowance recovers',
-    async (feature) => {
-      useFreemiumStore.setState({
-        status: {
-          ...quota,
-          ...(feature === 'situations'
-            ? { situations_remaining: 0 }
-            : { voice_remaining_seconds: 0 }),
-        },
-      })
-      render(<ConversationPage />)
-      expect(await screen.findByTestId('paywall')).toHaveTextContent(feature)
-      expect(mocks.voice).not.toHaveBeenCalled()
-      act(() => useFreemiumStore.setState({ status: quota }))
-      expect(await screen.findByText('voice-mode')).toBeInTheDocument()
-      expect(mocks.voice.mock.lastCall?.[0]).toMatchObject({
-        situationId: 'hotel_problem',
-        situationStudyPlanId: 7,
-        autoStart: false,
-      })
-    }
-  )
 
   it('cannot start from an old owner response after logout', async () => {
     const pending = deferred<Response>()

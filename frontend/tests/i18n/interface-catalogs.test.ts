@@ -113,13 +113,6 @@ describe('Czech plurals', () => {
     expect(t('dashboardProgress.days', { count })).toMatch(day)
     const formattedCount = new Intl.NumberFormat('cs').format(count)
     for (const key of [
-      'dashboard.freemiumTrialTitle',
-      'billing.trialDays',
-      'freemium.trialDaysLeft',
-    ] as const) {
-      expect(t(key, { days: count }), key).toContain(formattedCount)
-    }
-    for (const key of [
       'grammar.topicsFound',
       'vocabulary.sets',
       'phrasebook.situationsShown',

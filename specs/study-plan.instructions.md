@@ -223,12 +223,11 @@ native language. Question translations have their own language and source checks
 lesson page does not call it and no in-progress state is persisted.
 
 Completion retries preserve the original `completed_at`, base lesson XP, completion counters,
-competencies, and quota, and skip freemium quota checks. Both first completions and retries check
+and competencies. Both first completions and retries check
 eligible unit and level milestones, including when the final evaluation predates the last teaching
 lesson. A retry can grant a first milestone reward missing from the ledger on the request's UTC day;
 already-awarded milestones do not create new activity. Completion and eligible rewards share one
-transaction and a single captured activity date. Freemium usage is recorded best-effort after the
-database transaction succeeds, only for the first completion.
+transaction and a single captured activity date.
 
 ## Exercise evaluation
 
@@ -382,7 +381,7 @@ null plan remains distinct from a request failure.
 The lesson page disables answer/regeneration/completion controls for completed lessons. While completion
 and its follow-up refreshes are pending, the shared full-page loading explains that progress is being
 saved and the next lesson prepared. After first completion it refreshes `/today`, can show day-complete
-state, refreshes freemium status, and may trigger the review prompt when the next returned lesson belongs
+state, and may trigger the review prompt when the next returned lesson belongs
 to another unit or the plan is exhausted.
 
 My Plan loads its curriculum separately, distinguishing loading, failure, and a successful empty

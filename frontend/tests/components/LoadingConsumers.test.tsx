@@ -11,14 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UsageLimitsSection } from '@/components/settings/UsageLimitsSection'
 import { StudyLanguagesSection as MyLanguagesPage } from '@/components/settings/StudyLanguagesSection'
 import SettingsLayout from '@/app/(app)/settings/layout'
-import PricingSection from '@/components/billing/PricingSection'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
 import { useLanguageStore } from '@/store/language'
 
 const mocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
-  subscription: vi.fn(),
   push: vi.fn(),
 }))
 vi.mock('next/navigation', () => ({
@@ -29,9 +27,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api', () => ({
   apiFetch: mocks.apiFetch,
   restoreAccessToken: vi.fn(),
-}))
-vi.mock('@/lib/landing-subscription', () => ({
-  getLandingSubscriptionState: mocks.subscription,
 }))
 vi.mock('next-intl', () => ({
   useLocale: () => 'es',
@@ -62,16 +57,6 @@ const quota = {
 }
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status })
-const pricingProps = {
-  allowRegistration: true,
-  stripeEnabled: true,
-  hasSession: true,
-  trialDays: 0,
-  priceMonthly: 10,
-  priceYearly: 100,
-  totalPriceMonthly: 0,
-  totalPriceYearly: 0,
-}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -423,78 +408,5 @@ describe('Language settings loading', () => {
     expect(screen.getByText('noLanguages')).toBeInTheDocument()
     view.unmount()
     expect((fetchLanguages.mock.calls[1][0] as AbortSignal).aborted).toBe(true)
-  })
-})
-
-describe('Landing pricing lookup', () => {
-  it('skips the authenticated lookup while Stripe is disabled', async () => {
-    const view = render(
-      <PricingSection {...pricingProps} stripeEnabled={false} />
-    )
-    expect(mocks.subscription).not.toHaveBeenCalled()
-    expect(screen.queryByRole('status')).toBeNull()
-    mocks.subscription.mockResolvedValueOnce({
-      subscribed: false,
-      paymentRecovery: true,
-      trialUsed: false,
-    })
-    view.rerender(<PricingSection {...pricingProps} />)
-    expect(
-      await screen.findByRole('button', { name: 'updatePayment' })
-    ).toBeVisible()
-    expect(mocks.subscription).toHaveBeenCalledOnce()
-    expect(mocks.apiFetch).not.toHaveBeenCalled()
-  })
-
-  it('reserves only its section while the session lookup is pending', async () => {
-    const lookup = deferred<{ subscribed: boolean; trialUsed: boolean }>()
-    mocks.subscription.mockReturnValueOnce(lookup.promise)
-    const { container } = render(
-      <>
-        <a href="/about">About</a>
-        <PricingSection {...pricingProps} />
-      </>
-    )
-    expect(screen.getByRole('link', { name: 'About' })).toBeVisible()
-    expect(screen.getByRole('status').closest('section')).toHaveClass(
-      'min-h-80'
-    )
-    expect(container.querySelector('.fixed, .h-dvh, [inert]')).toBeNull()
-    expect(screen.queryByText('pricingTitle')).toBeNull()
-    await act(async () => {
-      lookup.resolve({ subscribed: true, trialUsed: true })
-    })
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.queryByText('pricingTitle')).toBeNull()
-  })
-
-  it('ignores an obsolete subscribed response and waits for the current session', async () => {
-    const oldLookup = deferred<{ subscribed: boolean; trialUsed: boolean }>()
-    const newLookup = deferred<{ subscribed: boolean; trialUsed: boolean }>()
-    mocks.subscription
-      .mockReturnValueOnce(oldLookup.promise)
-      .mockReturnValueOnce(newLookup.promise)
-    render(<PricingSection {...pricingProps} />)
-    act(() => useAuthStore.getState().startSession('new-account'))
-    await act(async () => {
-      oldLookup.resolve({ subscribed: true, trialUsed: true })
-    })
-    expect(screen.getByRole('status')).toBeInTheDocument()
-    await act(async () => {
-      newLookup.resolve({ subscribed: false, trialUsed: false })
-    })
-    expect(screen.getByText('pricingTitle')).toBeInTheDocument()
-    expect(screen.queryByRole('status')).toBeNull()
-  })
-
-  it('ignores a session lookup after unmount', async () => {
-    const lookup = deferred<{ subscribed: boolean; trialUsed: boolean }>()
-    mocks.subscription.mockReturnValueOnce(lookup.promise)
-    const view = render(<PricingSection {...pricingProps} />)
-    view.unmount()
-    await act(async () => {
-      lookup.resolve({ subscribed: false, trialUsed: false })
-    })
-    expect(screen.queryByText('pricingTitle')).toBeNull()
   })
 })

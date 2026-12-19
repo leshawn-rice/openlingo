@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core.analytics import AnalyticsMiddleware, enqueue_analytics
-from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.deps import get_current_user, get_redis
 from app.core.limiter import limiter
@@ -166,7 +165,6 @@ async def test_request_resources_are_released_before_slow_analytics(
     async def analytics_redis():
         yield redis
 
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     monkeypatch.setattr(learning_analytics, "redis_client", analytics_redis)
     monkeypatch.setattr(
         learning_analytics.analytics_service, "_endpoint", "https://analytics.example/api/send"

@@ -6,7 +6,15 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import LessonPage from '@/app/(app)/lesson/[id]/page'
 import { useAuthStore, type User } from '@/store/auth'
 
@@ -193,9 +201,9 @@ describe('Lesson page word tooltip', () => {
         : mockApiFetchImplementation(url)
     )
     await renderLesson()
-    expect(mockApiFetch.mock.calls.some(([url]) => url === translationUrl)).toBe(
-      false
-    )
+    expect(
+      mockApiFetch.mock.calls.some(([url]) => url === translationUrl)
+    ).toBe(false)
 
     const textarea = screen.getByPlaceholderText('yourAnswer')
     fireEvent.change(textarea, { target: { value: 'My unfinished answer' } })
@@ -239,9 +247,9 @@ describe('Lesson page word tooltip', () => {
     expect(
       mockApiFetch.mock.calls.filter(([url]) => url === translationUrl)
     ).toHaveLength(1)
-    expect(mockApiFetch.mock.calls.some(([url]) => url.endsWith('/answer'))).toBe(
-      false
-    )
+    expect(
+      mockApiFetch.mock.calls.some(([url]) => url.endsWith('/answer'))
+    ).toBe(false)
   })
 
   it('keeps the selected multiple-choice answer when toggling a cached translation', async () => {
@@ -268,7 +276,9 @@ describe('Lesson page word tooltip', () => {
     )
     await renderLesson()
     const option = screen.getByRole('radio', { name: 'Option B' })
-    expect(screen.getByRole('radiogroup', { name: exercises[0].question })).toContainElement(option)
+    expect(
+      screen.getByRole('radiogroup', { name: exercises[0].question })
+    ).toContainElement(option)
     fireEvent.click(option)
     fireEvent.click(
       screen.getByRole('button', { name: 'showQuestionTranslation' })
@@ -278,7 +288,9 @@ describe('Lesson page word tooltip', () => {
       screen.getByRole('button', { name: 'hideQuestionTranslation' })
     )
     expect(option).toBeChecked()
-    expect(mockApiFetch.mock.calls.some(([url]) => url.endsWith('/answer'))).toBe(false)
+    expect(
+      mockApiFetch.mock.calls.some(([url]) => url.endsWith('/answer'))
+    ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'submitAnswer' }))
 
     await screen.findByText('Great job')
@@ -317,14 +329,18 @@ describe('Lesson page word tooltip', () => {
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     await screen.findByText('Segunda pregunta')
 
-    await waitFor(() => expect(screen.queryByText('saveWord')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByText('saveWord')).not.toBeInTheDocument()
+    )
   })
 
   it('dismisses a selection made while question regeneration is pending', async () => {
     let resolveRegeneration!: (response: Response) => void
     mockApiFetch.mockImplementation((url: string) =>
       url === '/api/lessons/exercises/10/regenerate'
-        ? new Promise<Response>((resolve) => { resolveRegeneration = resolve })
+        ? new Promise<Response>((resolve) => {
+            resolveRegeneration = resolve
+          })
         : mockApiFetchImplementation(url)
     )
     await renderLesson()
@@ -333,11 +349,19 @@ describe('Lesson page word tooltip', () => {
     await selectWordInQuestion('pregunta', 'Primera pregunta')
     expect(screen.getByText('saveWord')).toBeInTheDocument()
     await act(async () => {
-      resolveRegeneration(new Response(JSON.stringify({
-        ...exercises[0], question: 'Una pregunta nueva',
-      }), { status: 200 }))
+      resolveRegeneration(
+        new Response(
+          JSON.stringify({
+            ...exercises[0],
+            question: 'Una pregunta nueva',
+          }),
+          { status: 200 }
+        )
+      )
     })
     await screen.findByText('Una pregunta nueva')
-    await waitFor(() => expect(screen.queryByText('saveWord')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByText('saveWord')).not.toBeInTheDocument()
+    )
   })
 })

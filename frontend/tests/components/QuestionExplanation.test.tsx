@@ -32,7 +32,8 @@ const props = {
   context: { study_plan_id: 8, target_language: 'en-GB', level: 'A1' },
   sessionVersion: 1,
 }
-const explanation = 'El museo abre a las nueve, por eso la opción A es correcta.'
+const explanation =
+  'El museo abre a las nueve, por eso la opción A es correcta.'
 const evidence = 'The museum opens at nine.'
 
 function response(overrides: Record<string, unknown> = {}) {
@@ -196,7 +197,15 @@ describe('QuestionExplanation', () => {
     }
   )
 
-  it.each(['session', 'logout', 'target', 'plan', 'level', 'switch', 'refresh'])(
+  it.each([
+    'session',
+    'logout',
+    'target',
+    'plan',
+    'level',
+    'switch',
+    'refresh',
+  ])(
     'removes help and rejects late responses after a %s change',
     async (change) => {
       const stale = pendingResponse()
@@ -211,7 +220,8 @@ describe('QuestionExplanation', () => {
           useLanguageStore.setState({
             activeLanguage: getLanguageByCode('fr-FR') ?? null,
           })
-        if (change === 'switch') useLanguageStore.setState({ isSwitching: true })
+        if (change === 'switch')
+          useLanguageStore.setState({ isSwitching: true })
         if (change === 'refresh')
           useLanguageStore.setState({ needsRefresh: true })
         if (change === 'plan' || change === 'level') {

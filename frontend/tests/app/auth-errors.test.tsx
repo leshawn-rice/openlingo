@@ -62,7 +62,13 @@ function renderForm(page: 'login' | 'register', locale: keyof typeof catalogs) {
   const values =
     page === 'login'
       ? ['learner@example.com', 'Test1234!@']
-      : ['learner', 'Learner', 'learner@example.com', 'Test1234!@', 'Test1234!@']
+      : [
+          'learner',
+          'Learner',
+          'learner@example.com',
+          'Test1234!@',
+          'Test1234!@',
+        ]
   const inputs = form.querySelectorAll('input')
   values.forEach((value, index) =>
     fireEvent.change(inputs[index], { target: { value } })
@@ -92,24 +98,23 @@ describe.each(['es', 'en'] as const)('localized auth errors (%s)', (locale) => {
       status: 422,
       key: 'invalidEmail',
     },
-  ] as const)('maps login responses to a safe message: $key / $status', async ({
-    detail,
-    status,
-    key,
-  }) => {
-    apiFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ detail }), { status })
-    )
-    const form = renderForm('login', locale)
-    await act(async () => fireEvent.submit(form))
-    expect(
-      screen.getByText(`✕ ${catalogs[locale].auth.login[key]}`)
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText(technicalDetail, { exact: false })
-    ).not.toBeInTheDocument()
-    expect(push).not.toHaveBeenCalled()
-  })
+  ] as const)(
+    'maps login responses to a safe message: $key / $status',
+    async ({ detail, status, key }) => {
+      apiFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail }), { status })
+      )
+      const form = renderForm('login', locale)
+      await act(async () => fireEvent.submit(form))
+      expect(
+        screen.getByText(`✕ ${catalogs[locale].auth.login[key]}`)
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText(technicalDetail, { exact: false })
+      ).not.toBeInTheDocument()
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
 
   it.each([
     { detail: 'Email already taken', key: 'emailTaken' },
@@ -120,23 +125,23 @@ describe.each(['es', 'en'] as const)('localized auth errors (%s)', (locale) => {
       detail: [{ loc: ['body', 'password'], msg: technicalDetail }],
       key: 'invalidPassword',
     },
-  ] as const)('maps registration responses to a safe message: $key', async ({
-    detail,
-    key,
-  }) => {
-    apiFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ detail }), { status: 422 })
-    )
-    const form = renderForm('register', locale)
-    await act(async () => fireEvent.submit(form))
-    expect(
-      screen.getByText(`✕ ${catalogs[locale].auth.register[key]}`)
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText(technicalDetail, { exact: false })
-    ).not.toBeInTheDocument()
-    expect(push).not.toHaveBeenCalled()
-  })
+  ] as const)(
+    'maps registration responses to a safe message: $key',
+    async ({ detail, key }) => {
+      apiFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail }), { status: 422 })
+      )
+      const form = renderForm('register', locale)
+      await act(async () => fireEvent.submit(form))
+      expect(
+        screen.getByText(`✕ ${catalogs[locale].auth.register[key]}`)
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText(technicalDetail, { exact: false })
+      ).not.toBeInTheDocument()
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
 
   it.each(['login', 'register'] as const)(
     'discards exception messages in %s and keeps retry available',

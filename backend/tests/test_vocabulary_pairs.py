@@ -8,7 +8,6 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from app.core.config import settings
 from app.models.game import GameAdmission, GameSession
 from app.models.progress import Progress
 from app.models.progress_reward import ProgressReward
@@ -241,7 +240,6 @@ async def test_pairs_generation_and_consumption(
     db_session, test_user_with_plan, monkeypatch, outcome
 ):
     user, _ = test_user_with_plan
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
     plan = await db_session.scalar(select(StudyPlan))
     session, _ = await games.create_game(
         db_session,
@@ -289,13 +287,11 @@ async def test_pairs_generation_and_consumption(
         assert not session.challenges
 
 
-async def test_third_game_separates_history_shares_quota_and_recovers_identity(
+async def test_third_game_separates_history_and_recovers_identity(
     client, db_session, test_user_with_plan, monkeypatch
 ):
     user, headers = test_user_with_plan
     plan = await db_session.scalar(select(StudyPlan))
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_GAMES_DAILY", 3)
     monkeypatch.setattr("app.routers.games.generate_game", AsyncMock())
     requests = {}
     for kind in ("detective", "sentence-order", "vocabulary-pairs"):
@@ -311,7 +307,6 @@ async def test_third_game_separates_history_shares_quota_and_recovers_identity(
     for kind in requests:
         catalog = (await client.get(f"/api/games/{kind}", headers=headers)).json()
         assert catalog["total"] == 1 and catalog["history"][0]["id"] == requests[kind]["request_id"]
-        assert catalog["quota"]["remaining"] == 0
     session = await db_session.get(GameSession, body["request_id"])
     session.status = "abandoned"
     await db_session.commit()
@@ -321,7 +316,7 @@ async def test_third_game_separates_history_shares_quota_and_recovers_identity(
             headers=headers,
             json={**body, "request_id": str(uuid4())},
         )
-    ).status_code == 402
+    ).status_code == 202
     active = await db_session.get(UserLanguage, plan.user_language_id)
     active.is_active = False
     db_session.add(UserLanguage(user_id=user.id, target_language="ja-JP", is_active=True))

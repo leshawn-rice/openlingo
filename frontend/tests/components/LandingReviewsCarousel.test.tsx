@@ -17,7 +17,7 @@ vi.mock('next-intl', () => ({
       }
       if (key === 'learningLanguage') return `Learning ${values?.language}`
       if (key === 'starsLabel') return `${values?.rating} out of 5 stars`
-      if (key === 'ratingOnly') return 'Verified FreeLingo rating.'
+      if (key === 'ratingOnly') return 'Verified OpenLingo rating.'
       if (key === 'averageLabel')
         return `${values?.average}/5 · ${values?.count} ratings`
       if (key === 'ratingCount') return `${values?.count} ratings`
@@ -51,7 +51,9 @@ beforeEach(() => {
     addListener: vi.fn(),
     removeListener: vi.fn(),
     addEventListener: vi.fn(mediaEvents.addEventListener.bind(mediaEvents)),
-    removeEventListener: vi.fn(mediaEvents.removeEventListener.bind(mediaEvents)),
+    removeEventListener: vi.fn(
+      mediaEvents.removeEventListener.bind(mediaEvents)
+    ),
     dispatchEvent: mediaEvents.dispatchEvent.bind(mediaEvents),
   }
   vi.spyOn(window, 'matchMedia').mockReturnValue(media)
@@ -181,7 +183,7 @@ describe('LandingReviewsCarousel', () => {
         ]}
       />
     )
-    expect(screen.getByText('Verified FreeLingo rating.')).toBeDefined()
+    expect(screen.getByText('Verified OpenLingo rating.')).toBeDefined()
   })
 
   it.each([null, { total: 0, average_rating: null }])(

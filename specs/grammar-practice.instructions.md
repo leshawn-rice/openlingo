@@ -121,20 +121,14 @@ cannot be abandoned.
 
 ## Access and quota
 
-`FREEMIUM_GRAMMAR_PRACTICE_DAILY` in `backend/app/core/config.py` controls new practices
-per user/UTC day, independently of Games and shared across all learning languages.
-Zero blocks new free generation. Premium, active
-trial, and Stripe-disabled access bypass this allowance under the existing subscription policy.
+New practice generation is not limited by a daily allowance.
 
-Under a user-row lock, a durable request record reserves one available slot. It becomes consumed
-only when all five validated, reviewed challenges are saved as ready; failure releases it.
-Unexpired reservations count against availability. The admission's UTC creation day owns consumption,
-even if generation finishes after midnight. Deleting a plan or language cannot restore consumed
-quota or recycle a creation UUID.
+Under a user-row lock, each creation writes a durable request record in the `reserved` state. It
+becomes consumed only when all five validated, reviewed challenges are saved as ready; failure or
+expiry releases it. Deleting a plan or language cannot recycle a creation UUID.
 
 Maintenance blocks new generation. Saved reads, resumption, answers, and abandonment do not require
-remaining generation allowance. `GET /api/freemium/status` exposes `grammar_practice_remaining` and
-`grammar_practice_limit`. Endpoint shapes and rate limits belong to `api-endpoints.instructions.md`
+a generation allowance. Endpoint shapes and rate limits belong to `api-endpoints.instructions.md`
 and `rate-limiting.instructions.md`.
 
 ## Voice continuation
@@ -164,6 +158,6 @@ fail without an active-plan fallback.
 
 - `learning-resources.instructions.md`: canonical grammar references and progress semantics.
 - `multi-language.instructions.md`: track, plan, and global ownership boundaries.
-- `subscriptions-freemium.instructions.md`: account access and independent voice quotas.
+- `quotas-maintenance.instructions.md`: account access and independent voice quotas.
 - `services.instructions.md`: generation and source-loader responsibilities.
 - `architecture-frontend.instructions.md`: routes and backend integration.

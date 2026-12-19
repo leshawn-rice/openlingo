@@ -7,7 +7,7 @@ applyTo: "frontend/src/app/**, frontend/src/lib/seo.ts, frontend/src/middleware.
 
 ## Scope and ownership
 
-FreeLingo's public production origin is `https://freelingo.app`. Technical SEO uses the native
+OpenLingo's public production origin is `https://openlingo.app`. Technical SEO uses the native
 Next.js 16 App Router Metadata API and metadata routes. Metadata must remain consistent with visible
 content and preserve authentication and privacy boundaries. `public-site.instructions.md` owns
 public content and navigation; `umami.instructions.md` owns measurements.
@@ -30,9 +30,9 @@ describes maintainer checks and Search Console procedures, not evidence of deplo
 
 The only indexable HTML pages and sitemap entries are:
 
-- `https://freelingo.app/`: the product landing.
-- `https://freelingo.app/privacy`: the privacy policy.
-- `https://freelingo.app/terms`: the terms of service.
+- `https://openlingo.app/`: the product landing.
+- `https://openlingo.app/privacy`: the privacy policy.
+- `https://openlingo.app/terms`: the terms of service.
 
 These pages explicitly emit `index, follow`. The root defaults to `noindex, follow`, with no shared
 canonical or landing-specific social metadata for other pages. Indexability is opt-in, including
@@ -52,7 +52,6 @@ Authenticated route families and their descendants also inherit `noindex`:
 - `/grammar` and `/grammar/[slug]`, `/vocabulary` and `/vocabulary/[setId]`, and `/phrasebook`.
 - `/settings`, `/settings/account`, `/settings/preferences`, `/settings/studies`, and `/settings/plan`.
 - `/help/review`, `/faq`, and `/feedback`.
-- `/billing/success` and `/billing/canceled`.
 - `/admin`, `/admin/analytics`, `/admin/users` and user detail, `/admin/reviews`, `/admin/feedback`, and `/admin/system`.
 
 API, WebSocket, Umami proxy, manifest, and static-resource URLs are not content pages and do not
@@ -120,7 +119,7 @@ and migration rules. That is outside the current route and `next-intl` contract.
 
 The landing includes one server-rendered JSON-LD graph:
 
-- `WebSite`: FreeLingo's name, canonical root URL, rendered language, and an `about` reference to
+- `WebSite`: OpenLingo's name, canonical root URL, rendered language, and an `about` reference to
   the application. This communicates the preferred site name.
 - `WebApplication`: stable `#application` identity, name, localized description, URL,
   `EducationalApplication` category, `operatingSystem: Any`, and the requirement for a modern
@@ -130,8 +129,7 @@ The landing includes one server-rendered JSON-LD graph:
   populated with inferred legal or business details.
 - A zero-price `Offer` is present only when registration is enabled and the anonymous response
   visibly offers free signup. Its name reuses the visible CTA and its URL points to registration.
-  It describes free entry, not unlimited access to paid features. No currency is asserted for the
-  zero-price offer. Paid amounts and subscription periods are not inferred or duplicated in JSON-LD.
+  It describes free entry. No currency is asserted for the zero-price offer.
 
 JSON serialization escapes `<` before embedding the payload in the script element. Do not insert
 unescaped external text or introduce schemas unrelated to the page's visible content.
@@ -160,8 +158,8 @@ still depend on IntersectionObserver, and crawlers should not be assumed to inte
 Changes to reveal behavior or visible content require a presentation review.
 
 The separate English project overview in `docs/index.html` retains its own canonical URL,
-`https://www.arturocarreterocalvo.com/freelingo/`. Its description and social metadata describe the
-learning journey and Cloud/self-hosted options without quoting dynamic prices or trial durations.
+`https://leshawn-rice.github.io/openlingo/`. Its description and social metadata describe the
+learning journey and Cloud/self-hosted options without quoting dynamic prices.
 It is not an additional route in the application's sitemap.
 
 Geist Sans and Geist Mono retain their existing Next.js font handling. Noto Sans JP/KR/SC remain
@@ -174,7 +172,7 @@ Performance work should use measured evidence:
 - LCP: inspect actual LCP candidates, server response time, backend config/review fetches, font
   delivery, and the hero's resources. Do not assume the canvas is the LCP element.
 - INP: inspect main-thread hydration and animation work, menu and FAQ interactions, and long tasks.
-- CLS: inspect image dimensions, font swaps, reserved avatar space, and asynchronous pricing/review
+- CLS: inspect image dimensions, font swaps, reserved avatar space, and asynchronous review
   presentation, including authenticated visits.
 
 Model compression, narrower client translation payloads, changes to server fetch/streaming boundaries,
@@ -209,14 +207,14 @@ The deployment maintainer must complete production build and deployed checks:
    not-found response. `/reading` is included in the middleware's preliminary protected-route list;
    the authenticated shell and backend remain responsible for validating the session and access.
 7. Compare responsive light/dark landing presentation and existing registration, invitation,
-   legal-return, pricing, FAQ, and Lingu flows. Retain existing behavior when optimizing SEO.
+   legal-return, FAQ, and Lingu flows. Retain existing behavior when optimizing SEO.
 
 ### Google Search Console
 
-1. **Verify the domain.** Add the Domain property `freelingo.app` in Search Console. Publish the exact
+1. **Verify the domain.** Add the Domain property `openlingo.app` in Search Console. Publish the exact
    DNS TXT record supplied by Google at the DNS provider, then verify. Keep the record after
    verification. Domain verification needs no tracking script or fabricated verification token.
-2. **Submit the sitemap.** In Sitemaps, submit `https://freelingo.app/sitemap.xml`. Review fetch and
+2. **Submit the sitemap.** In Sitemaps, submit `https://openlingo.app/sitemap.xml`. Review fetch and
    parsing status and the discovered canonical URLs after deployment.
 3. **Inspect URLs.** Inspect `/`, `/privacy`, and `/terms`. Use Test Live URL and inspect the rendered
    HTML, crawl availability, robots rules, and canonical. Compare the user-declared and Google-selected

@@ -20,11 +20,10 @@ from app.core.analytics import enqueue_analytics
 from app.core.database import get_db
 from app.core.deps import (
     get_active_study_plan,
+    get_current_user,
     get_exercise_study_plan,
     get_redis,
     require_not_maintenance,
-    require_subscription_or_freemium,
-    require_subscription_or_freemium_readonly,
 )
 from app.core.limiter import limiter
 from app.models.reading import ReadingExercise
@@ -125,7 +124,7 @@ async def get_next_exercise(
     request: Request,
     _maintenance: None = Depends(require_not_maintenance),
     plan: StudyPlan = Depends(get_exercise_study_plan),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("reading")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> ReadingNextResponse:
@@ -161,7 +160,7 @@ async def generate_exercise(
     background_tasks: BackgroundTasks,
     _maintenance: None = Depends(require_not_maintenance),
     plan: StudyPlan = Depends(get_exercise_study_plan),
-    current_user: User = Depends(require_subscription_or_freemium("reading")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> ReadingGeneratingResponse:
@@ -200,7 +199,7 @@ async def report_reading_started(
     attempt_id: UUID = Header(alias="X-Exercise-Attempt"),
     _maintenance: None = Depends(require_not_maintenance),
     plan: StudyPlan = Depends(get_active_study_plan),
-    _current_user: User = Depends(require_subscription_or_freemium_readonly("reading")),
+    _current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await get_exercise_study_plan(
@@ -233,7 +232,7 @@ async def submit_reading_attempt(
     attempt_id: UUID | None = Header(default=None, alias="X-Exercise-Attempt"),
     _maintenance: None = Depends(require_not_maintenance),
     plan: StudyPlan = Depends(get_active_study_plan),
-    current_user: User = Depends(require_subscription_or_freemium("reading")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReadingSubmitResponse:
     """Submit answers and receive score, XP, and correct answers."""
@@ -282,11 +281,6 @@ async def submit_reading_attempt(
         CorrectAnswerOut(index=q["index"], correct=q["correct"]) for q in exercise.questions
     ]
 
-    # Record freemium reading usage (best-effort)
-    from app.services.freemium_service import maybe_record_freemium_usage
-
-    await maybe_record_freemium_usage(current_user, "reading")
-
     return ReadingSubmitResponse(
         attempt_id=attempt.id,
         score=attempt.score,
@@ -305,7 +299,7 @@ async def explain_reading_question(
     attempt_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
     question_index: Annotated[int, Path(ge=0, le=2_147_483_647)],
     _maintenance: None = Depends(require_not_maintenance),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("reading")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> QuestionExplanationResponse:
@@ -320,7 +314,7 @@ async def get_reading_history(
     skip: int = 0,
     limit: int = 10,
     plan: StudyPlan = Depends(get_active_study_plan),
-    current_user: User = Depends(require_subscription_or_freemium_readonly("reading")),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReadingHistoryResponse:
     """Return paginated list of the user's past reading attempts."""

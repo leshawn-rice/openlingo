@@ -7,7 +7,7 @@ applyTo: "backend/app/models/user_language.py, backend/app/models/study_plan.py,
 
 ## Purpose
 
-FreeLingo lets one user learn several target languages simultaneously. Each language has an
+OpenLingo lets one user learn several target languages simultaneously. Each language has an
 independent study plan and learning state, while account settings and memories remain global.
 The active language selects the context used by the authenticated application.
 
@@ -121,12 +121,10 @@ The following state is global and must not change when switching target language
 - profile, native language, and UI locale;
 - account preferences and theme;
 - conversation limits and end-of-turn pause;
-- token and freemium quotas;
-- subscription state;
+- token and conversation quotas;
 - LLM memories.
 
-Game admissions are also global per user: the free daily allowance is shared across languages and
-survives plan deletion. Game XP limits remain per plan. A game's target language and level come from
+Game admission records are global per user and survive plan deletion. Game XP limits remain per plan. A game's target language and level come from
 its owning plan, while generated explanations capture the profile's native language at creation.
 UI locale is independent. Session reads/answers retain resource ownership after switching languages;
 catalog creation checks the active plan, and history is filtered by target language.
@@ -226,7 +224,7 @@ and Reading use the active plan or an explicitly resource-owned plan, depending 
 
 ## Language API
 
-All language-management endpoints require authentication but not a subscription:
+All language-management endpoints require authentication:
 
 - `GET /api/languages` — returns the user's languages, active plan summary and progress summary for
   each language, plus the operator-enabled language codes; rate limit `60/minute`.
@@ -271,8 +269,7 @@ restoring an old summary or clearing its invalidation flag. Successful add/remov
 invalidate before refreshing, so they cannot join a query started before their mutation. A response
 from an earlier authentication session cannot publish. Completion of an obsolete query cannot clear
 the reference to a newer pending query.
-Assessment completion marks the summary as needing refresh and fetches it before navigation or
-the voice-trial offer. A failed refresh does not undo plan creation or repeat the completion POST;
+Assessment completion marks the summary as needing refresh and fetches it before navigation. A failed refresh does not undo plan creation or repeat the completion POST;
 Listening and Reading reload invalidated context before consulting their exercise pools.
 Completion's global recovery is independent of its visual flow: the POST remains observed after leaving
 Assessment, and HTTP success invalidates pre-commit reads and starts a fresh summary GET before body

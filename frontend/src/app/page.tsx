@@ -12,7 +12,6 @@ import {
   Mic,
   Server,
 } from 'lucide-react'
-import PricingSection from '@/components/billing/PricingSection'
 import { LandingFAQ } from '@/components/ui/landing-faq'
 import { LandingNav } from '@/components/ui/landing-nav'
 import { ScrollReveal } from '@/components/ui/scroll-reveal'
@@ -21,7 +20,7 @@ import { LanguageBubbles } from '@/components/LanguageBubbles'
 import { TargetLanguageText } from '@/components/TargetLanguageText'
 import { LandingReviewsCarousel } from '@/components/reviews/LandingReviewsCarousel'
 import type { ReviewPublic, ReviewPublicSummary } from '@/types/api'
-import { createPublicMetadata, SITE_URL } from '@/lib/seo'
+import { createPublicMetadata, SITE_URL, SOURCE_URL } from '@/lib/seo'
 import { SUPPORTED_TARGET_LANGUAGES } from '@/lib/target-languages'
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,7 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
 const jsonLd = {
   '@type': 'WebApplication',
   '@id': `${SITE_URL}/#application`,
-  name: 'FreeLingo',
+  name: 'OpenLingo',
   applicationCategory: 'EducationalApplication',
   operatingSystem: 'Any',
   browserRequirements: 'Requires a modern web browser with JavaScript enabled.',
@@ -64,13 +63,6 @@ export default async function Home() {
   )
 
   let allowRegistration = false
-  let stripeEnabled = false
-  let freemiumTrialEnabled = false
-  let trialDays = 0
-  let priceMonthly = 0.0
-  let priceYearly = 0.0
-  let totalPriceMonthly = 0.0
-  let totalPriceYearly = 0.0
   let reviews: ReviewPublic[] = []
   let reviewSummary: ReviewPublicSummary | null = null
   try {
@@ -97,13 +89,6 @@ export default async function Home() {
     if (configRes?.ok) {
       const cfg = await configRes.json()
       allowRegistration = cfg.allow_registration === true
-      stripeEnabled = cfg.stripe_enabled ?? false
-      freemiumTrialEnabled = cfg.freemium_trial_enabled === true
-      trialDays = cfg.stripe_trial_days ?? 0
-      priceMonthly = cfg.price_monthly ?? 0.0
-      priceYearly = cfg.price_yearly ?? 0.0
-      totalPriceMonthly = cfg.total_price_monthly ?? 0.0
-      totalPriceYearly = cfg.total_price_yearly ?? 0.0
     }
   } catch {
     /* non-fatal */
@@ -119,7 +104,6 @@ export default async function Home() {
     : allowRegistration
       ? t('startFree')
       : t('signIn')
-  const showFreeNote = !hasSession && allowRegistration && stripeEnabled
 
   return (
     <div className="bg-fl-bg text-fl-fg flex min-h-screen flex-col">
@@ -132,7 +116,7 @@ export default async function Home() {
               {
                 '@type': 'WebSite',
                 '@id': `${SITE_URL}/#website`,
-                name: 'FreeLingo',
+                name: 'OpenLingo',
                 url: `${SITE_URL}/`,
                 inLanguage: locale,
                 about: { '@id': jsonLd['@id'] },
@@ -161,10 +145,8 @@ export default async function Home() {
       {/* Nav */}
       <LandingNav
         hasSession={hasSession}
-        stripeEnabled={stripeEnabled}
         navFeatures={t('navFeatures')}
         navReviews={t('navReviews')}
-        navPricing={t('navPricing')}
         navFAQ={t('navFAQ')}
         showReviews={reviews.length > 0 || (reviewSummary?.total ?? 0) > 0}
         signIn={t('signIn')}
@@ -195,11 +177,6 @@ export default async function Home() {
                   <ArrowDown className="size-4 shrink-0" aria-hidden="true" />
                 </a>
               </div>
-              {showFreeNote && (
-                <p className="text-fl-muted-1 mt-4 max-w-lg font-sans text-sm leading-relaxed">
-                  {t(freemiumTrialEnabled ? 'freeTrialNote' : 'freeNote')}
-                </p>
-              )}
               <p className="text-fl-muted-1 mt-4 max-w-xl font-sans text-sm leading-relaxed">
                 {t('modes.intro')}{' '}
                 <a
@@ -382,11 +359,6 @@ export default async function Home() {
               {startLabel}
               <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
             </Link>
-            {showFreeNote && (
-              <p className="text-fl-muted-1 max-w-lg font-sans text-sm leading-relaxed">
-                {t(freemiumTrialEnabled ? 'freeTrialNote' : 'freeNote')}
-              </p>
-            )}
           </div>
         </section>
 
@@ -413,7 +385,7 @@ export default async function Home() {
               {
                 key: 'selfHosted',
                 Icon: Server,
-                href: 'https://github.com/artcc/freelingo#quick-start',
+                href: `${SOURCE_URL}#quick-start`,
               },
             ].map(({ key, Icon, href }) => (
               <article
@@ -450,23 +422,6 @@ export default async function Home() {
           </p>
         </section>
 
-        {/* Pricing */}
-        <ScrollReveal>
-          <div id="pricing" className="scroll-mt-16">
-            <PricingSection
-              allowRegistration={allowRegistration}
-              stripeEnabled={stripeEnabled}
-              freemiumTrialEnabled={freemiumTrialEnabled}
-              trialDays={trialDays}
-              hasSession={hasSession}
-              priceMonthly={priceMonthly}
-              priceYearly={priceYearly}
-              totalPriceMonthly={totalPriceMonthly}
-              totalPriceYearly={totalPriceYearly}
-            />
-          </div>
-        </ScrollReveal>
-
         {/* FAQ */}
         <ScrollReveal>
           <section
@@ -486,7 +441,7 @@ export default async function Home() {
         <div className="mx-auto grid max-w-4xl grid-cols-2 gap-8 md:grid-cols-4">
           <div>
             <span className="text-fl-hint text-fl-muted-3 font-code block tracking-widest uppercase">
-              FreeLingo
+              OpenLingo
             </span>
             <span className="text-fl-hint text-fl-muted-4 mt-2 block font-mono leading-relaxed">
               © {new Date().getFullYear()}
@@ -498,7 +453,7 @@ export default async function Home() {
             </h2>
             <div className="flex flex-col gap-2">
               <a
-                href="https://github.com/artcc/freelingo"
+                href={SOURCE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-fl-hint text-fl-muted-3 hover:text-fl-muted-1 font-mono tracking-widest uppercase transition-colors"

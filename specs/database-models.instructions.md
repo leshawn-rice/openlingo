@@ -3,7 +3,7 @@ description: "Current SQLAlchemy persistence contracts, relationships, constrain
 applyTo: "backend/app/models/**, backend/alembic/**"
 ---
 
-# Database Models — FreeLingo
+# Database Models — OpenLingo
 
 All models use SQLAlchemy 2.0 declarative style with `Mapped[T]` type annotations and async engine (`asyncpg` driver). PostgreSQL JSON columns store structured content for lessons, plans, exercises, and skill scores.
 
@@ -21,9 +21,9 @@ completion/error and awarded XP. User and plan columns are indexed. `uq_game_act
 on `(study_plan_id, game_type)` while status is `generating` or `ready`.
 
 `GameAdmission` uses the same request UUID as its primary key, with user FK (account cascade), UTC
-date, status (`reserved`, `consumed`, `released`) and deadline. Its `(user_id, date)` index supports
-quota lookup. It intentionally has no plan/session FK: deleting learning data must not restore a
-consumed global quota. Creation serializes on the user row.
+date, status (`reserved`, `consumed`, `released`) and deadline. It tracks the generation lifecycle
+and tombstones the request UUID. It intentionally has no plan/session FK, so deleting learning data
+cannot make a used request UUID reusable. Creation serializes on the user row.
 
 `game_sessions.game_type` and `game_requests.game_type` are non-null `String(24)` columns with
 ORM/server default `detective`. The active-session uniqueness constraint is scoped by plan and game type.
@@ -62,12 +62,12 @@ is `generating`, `ready`, `completed`, `failed`, or `abandoned`, with nullable e
 unique `uq_grammar_practice_active` index permits only one generating/ready session per
 `(study_plan_id, topic_id)`.
 
-`GrammarPracticeRequest` combines durable request identity and optional free admission. It stores
+`GrammarPracticeRequest` stores durable request identity and the generation lifecycle. It stores
 the UUID primary key, user FK with account cascade, nullable indexed session FK with `ON DELETE
 SET NULL`, submitted topic/plan IDs and target language, UTC admission date, deadline, and status
-(`bypassed`, `reserved`, `consumed`, `released`). Topic and plan IDs deliberately have no FKs, so
-learning-data deletion preserves the request identity and consumed allowance. A `(user_id, date)`
-index supports global daily quota lookup. New admissions serialize on the user row.
+(`reserved`, `consumed`, `released`; legacy rows may be `bypassed`). Topic and plan IDs deliberately
+have no FKs, so learning-data deletion preserves the request identity. New requests serialize on the
+user row.
 
 Responses project private challenges rather than exposing model JSON directly. Answer/activity writes
 share the original plan's transaction. Lifecycle, scoring, and deletion implications are defined in
@@ -99,17 +99,7 @@ Registration, authentication, and user preferences.
 - `conversation_weekly_sessions` — integer weekly session limit. Default comes from `DEFAULT_CONVERSATION_WEEKLY_SESSIONS`; `0` means unlimited.
 - `conversation_daily_minutes` — integer daily voice limit in minutes. Default comes from `DEFAULT_CONVERSATION_DAILY_MINUTES`; `0` means unlimited.
 - `conversation_weekly_minutes` — integer weekly voice limit in minutes. The application takes its default from `DEFAULT_CONVERSATION_WEEKLY_MINUTES` (60); inserts that omit the column also default to 60 in the database. `0` means unlimited.
-- `monthly_tokens_limit` — integer max LLM tokens per billing period. Default comes from `DEFAULT_MONTHLY_TOKENS_LIMIT`; `0` means unlimited.
-- `stripe_customer_id` — nullable string Stripe customer ID, set when a subscription is created.
-- `stripe_subscription_id` — nullable string current Stripe subscription ID. Used to ignore stale webhook events from older subscriptions for the same customer.
-- `subscription_status` — string shared subscription snapshot: `none` by default, plus Stripe-compatible states `trialing`, `active`, `past_due`, `canceled`, `incomplete`, `incomplete_expired`, `unpaid`, and `paused`. RevenueCat synchronization uses this same field rather than a per-store subscription model.
-- `subscription_ends_at` — nullable datetime for the current subscription period end or RevenueCat entitlement expiry, including its grace period. Verified lifetime entitlements have no expiry.
-- `cancel_at_period_end` — boolean subscription cancellation marker; default `false`.
-- `revenuecat_synced_at` — nullable naive-UTC datetime derived from RevenueCat's `request_date_ms`; null until first synchronization. Older provider snapshots cannot replace newer ones. Stripe-only state updates clear this marker.
-- `trial_used` — boolean; `true` once the user has started or completed a trial, preventing repeated free trials. Default: `false`.
-- `assessment_voice_trial_used` — boolean; `true` once the one-time post-assessment voice conversation demo has been consumed. Default: `false`.
-- `freemium_trial_ends_at` — nullable datetime; when the freemium trial expires. Grant conditions and configurable duration are defined in `subscriptions-freemium.instructions.md`.
-- `freemium_trial_used` — boolean; `true` once the user has ever used a freemium trial, preventing repeated trials. Default: `false`.
+- `monthly_tokens_limit` — integer max LLM tokens per calendar month. Default comes from `DEFAULT_MONTHLY_TOKENS_LIMIT`; `0` means unlimited.
 - `avatar` — nullable text cache-busted internal avatar reference, for example `/api/avatars/{uuid}.{ext}?v={ms}`. Files are stored under `/app/avatars` and retrieved through authenticated profile endpoints with private no-store responses, not public static serving. Legacy base64 data URLs may still exist until replaced.
 - `bio` — nullable text profile bio.
 - `learning_goals` — nullable text JSON-encoded array of learning goal strings.
@@ -119,46 +109,16 @@ Registration, authentication, and user preferences.
 
 The `DEFAULT_*` values above come from backend `Settings` in `backend/app/core/config.py`, with
 environment overrides, and initialize ORM fields in `backend/app/models/user.py`. Persisted user
-values can differ through profile/admin updates and subscription activation rules.
+values can differ through profile and admin updates.
 
-Registration, session, billing, and Redis quota behavior is defined in `platform.instructions.md` and
-`subscriptions-freemium.instructions.md`; this document defines only their persisted fields.
+Registration, session, and Redis quota behavior is defined in `platform.instructions.md` and
+`quotas-maintenance.instructions.md`; this document defines only their persisted fields.
 
-## RevenueCatWebhookReceipt (`revenuecat_webhook_receipts`)
-
-- `event_id` — varchar(255) primary key, supplied by RevenueCat and reused for retries.
-- `processed_at` — required naive-UTC processing timestamp.
-
-The receipt commits atomically with all account snapshots affected by the event. A rollback leaves
-the event retryable; a committed ID prevents duplicate processing. Receipts contain no customer IDs,
-foreign keys, or raw webhook payloads, and remain valid after account deletion.
-
-## StripeWebhookReceipt (`stripe_webhook_receipts`)
-
-- `event_id` — varchar(255) primary key, supplied by Stripe and reused for retries.
-- `processed_at` — required naive-UTC processing timestamp.
-
-The receipt commits atomically with account updates and activation quotas. Failed processing rolls
-back the receipt, keeping delivery retryable. Receipts contain no raw payloads or account foreign keys.
-
-## BillingCheckout (`billing_checkouts`)
-
-- `user_id` — primary key and foreign key to `users.id` with `ON DELETE CASCADE`; one current reservation
-  per account, independent of study languages.
-- `idempotency_key` — required varchar(36), a server-generated UUID for the Stripe session request.
-- `parameters` — required JSON containing the frozen Checkout request, including Customer, Price,
-  trial parameters, return URLs, identity metadata, reservation metadata, and fixed `expires_at`.
-- `customer_parameters` — nullable JSON containing frozen email, name, and identity metadata while
-  creating a Customer. In this preliminary reservation, `parameters` has no Customer ID and cannot
-  be sent to Checkout. The preliminary row is deleted atomically with persistence of the Customer ID;
-  subsequent session reservations have null `customer_parameters`.
-- `session_id` — nullable varchar(255), filled when the Stripe session ID is known.
-
-Reservations commit before session creation and survive uncertain provider outcomes. Creation and
-replacement serialize on the owning user row. No session URL, payment credentials, or raw provider
-response is persisted. Billing schema compatibility requires preserving existing account state and
-session reservations; `customer_parameters` is nullable for reservations without Customer request data.
-Workflow rules live in `subscriptions-freemium.instructions.md`.
+Migration `0067_remove_billing` dropped the former billing columns (`stripe_customer_id`,
+`stripe_subscription_id`, `subscription_status`, `subscription_ends_at`, `cancel_at_period_end`,
+`revenuecat_synced_at`, `trial_used`, `assessment_voice_trial_used`, `freemium_trial_ends_at`,
+`freemium_trial_used`) and the `billing_checkouts`, `stripe_webhook_receipts`, and
+`revenuecat_webhook_receipts` tables. Its downgrade restores the schema only, not the data.
 
 ## DashboardBanner (`dashboard_banners`)
 

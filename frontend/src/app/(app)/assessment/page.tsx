@@ -6,12 +6,9 @@ import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { useLanguageStore, waitForLanguageSwitch } from '@/store/language'
-import { isSubscribed, useAuthStore } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
 import BeginnerGate from '@/components/assessment/BeginnerGate'
-import AssessmentVoiceOffer, {
-  type AssessmentVoiceAction,
-} from '@/components/assessment/AssessmentVoiceOffer'
 import AdaptiveQuizCard from '@/components/assessment/AdaptiveQuizCard'
 import DurationSelector, {
   DURATION_OPTIONS,
@@ -36,18 +33,6 @@ interface AssessmentResult {
 interface ExistingPlan {
   cefr_level: string
   created_at: string
-}
-
-interface VoiceTrialOffer {
-  available: boolean
-  token?: string
-  duration_seconds?: number
-}
-
-interface AssessmentCompleteResponse {
-  plan_id: number
-  cefr_level: string
-  voice_trial?: VoiceTrialOffer
 }
 
 interface AssessmentFlow {
@@ -85,7 +70,6 @@ type FlowStep =
   | 'evaluation-error'
   | 'result'
   | 'duration'
-  | 'voice-trial-offer'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -119,7 +103,6 @@ function adjustLevel(current: CEFRLevel, direction: 'up' | 'down'): CEFRLevel {
 export default function AssessmentPage() {
   const t = useTranslations('assessment')
   const tCommon = useTranslations('common')
-  const tConversation = useTranslations('conversation')
   const locale = useLocale()
   const router = useRouter()
   const activeLanguage = useLanguageStore((s) => s.activeLanguage)
@@ -127,10 +110,7 @@ export default function AssessmentPage() {
   const invalidationVersion = useLanguageStore((s) => s.invalidationVersion)
   const isSwitching = useLanguageStore((s) => s.isSwitching)
   const fetchLanguages = useLanguageStore((s) => s.fetchLanguages)
-  const user = useAuthStore((s) => s.user)
   const sessionVersion = useAuthStore((s) => s.sessionVersion)
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const configLoaded = useConfigStore((s) => s.loaded)
   const loadConfig = useConfigStore((s) => s.load)
 
   const [step, setStep] = useState<FlowStep>('checking')
@@ -186,9 +166,6 @@ export default function AssessmentPage() {
     'vocabulary',
   ])
   const [submitting, setSubmitting] = useState(false)
-  const [trialLoading, setTrialLoading] = useState(false)
-  const [createdPlanId, setCreatedPlanId] = useState<number | null>(null)
-  const [voiceTrial, setVoiceTrial] = useState<VoiceTrialOffer | null>(null)
 
   // Warning dialog shown before the adaptive quiz starts
   const [showStartWarning, setShowStartWarning] = useState(false)
@@ -228,9 +205,6 @@ export default function AssessmentPage() {
     setShowStartWarning(false)
     setEvaluating(false)
     setSubmitting(false)
-    setTrialLoading(false)
-    setCreatedPlanId(null)
-    setVoiceTrial(null)
     async function check() {
       try {
         if (useLanguageStore.getState().isSwitching) {
@@ -295,13 +269,6 @@ export default function AssessmentPage() {
     fetchLanguages,
     contextAttempt,
   ])
-
-  const canOfferVoiceTrial =
-    configLoaded &&
-    stripeEnabled &&
-    user !== null &&
-    !isSubscribed(user, stripeEnabled) &&
-    !user.assessment_voice_trial_used
 
   function loadNextQuestion(
     level: CEFRLevel,
@@ -522,18 +489,11 @@ export default function AssessmentPage() {
       // the body, independent of unmount, language changes or body failure.
       context.invalidateLanguages()
       const reconciliation = context.fetchLanguages()
-      const data = (await res.json()) as AssessmentCompleteResponse
+      // Body decoding still confirms the committed response is readable.
+      await res.json()
       await reconciliation
       await waitForLanguageSwitch(flow.controller.signal)
       if (!ownsCompletion()) return
-      setCreatedPlanId(data.plan_id)
-      if (data.voice_trial?.available && data.voice_trial.token) {
-        setVoiceTrial(data.voice_trial)
-        setStep('voice-trial-offer')
-        setContextError(useLanguageStore.getState().needsRefresh)
-        setSubmitting(false)
-        return
-      }
       router.push('/plan')
     } catch {
       await waitForLanguageSwitch(flow.controller.signal)
@@ -549,77 +509,6 @@ export default function AssessmentPage() {
         setError(tCommon('errorMessage'))
         setSubmitting(false)
       }
-    }
-  }
-
-  function openVoiceConversation(action: AssessmentVoiceAction) {
-    if (!voiceTrial?.token) return
-    const flow = flowRef.current
-    if (!isCurrentFlow(flow)) return
-    if (action !== 'ordinary') {
-      sessionStorage.setItem(
-        'assessment_voice_trial',
-        JSON.stringify({
-          token: voiceTrial.token,
-          autoStart: action === 'start-demo',
-          durationSeconds: voiceTrial.duration_seconds,
-          cefrLevel: selectedLevel,
-          planId: createdPlanId,
-          targetLanguage: flow.language,
-        })
-      )
-    } else {
-      // A change in ordinary access before startup must not silently spend the demo.
-      sessionStorage.removeItem('assessment_voice_trial')
-      sessionStorage.setItem(
-        'voice_context',
-        JSON.stringify({
-          sessionVersion: flow.sessionVersion,
-          userId: user?.id,
-          planId: createdPlanId,
-          targetLanguage: flow.language,
-          messages: [
-            {
-              role: 'user',
-              content:
-                'Please start a short voice conversation adapted to my assessed level.',
-            },
-          ],
-        })
-      )
-    }
-    router.push('/conversation')
-  }
-
-  async function requestVoiceTrial() {
-    const flow = flowRef.current
-    if (!existingPlan || !isCurrentFlow(flow)) return
-    setTrialLoading(true)
-    setError('')
-    try {
-      const res = await apiFetch('/api/assessment/voice-trial', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target_language: flow.language }),
-        signal: flow.controller.signal,
-      })
-      if (!res.ok) throw new Error(tCommon('errorMessage'))
-      const data = (await res.json()) as AssessmentCompleteResponse
-      await waitForLanguageSwitch(flow.controller.signal)
-      if (!isCurrentFlow(flow)) return
-      if (data.voice_trial?.available && data.voice_trial.token) {
-        setCreatedPlanId(data.plan_id)
-        setSelectedLevel(data.cefr_level as CEFRLevel)
-        setVoiceTrial(data.voice_trial)
-        setStep('voice-trial-offer')
-        return
-      }
-      setError(tCommon('errorMessage'))
-    } catch {
-      await waitForLanguageSwitch(flow.controller.signal)
-      if (isCurrentFlow(flow)) setError(tCommon('errorMessage'))
-    } finally {
-      if (isCurrentFlow(flow)) setTrialLoading(false)
     }
   }
 
@@ -724,23 +613,6 @@ export default function AssessmentPage() {
             <p className="text-fl-label text-fl-muted-3 font-mono leading-relaxed">
               {t('alreadyHasPlan')}
             </p>
-            {canOfferVoiceTrial && (
-              <div className="border-fl-border bg-fl-surface-2 space-y-3 border px-4 py-5">
-                <p className="text-fl-fg font-mono text-sm font-bold">
-                  {t('voiceTrialTitle')}
-                </p>
-                <p className="text-fl-muted-1 font-mono text-xs leading-relaxed">
-                  {t('voiceOfferCheck')}
-                </p>
-                <button
-                  onClick={requestVoiceTrial}
-                  disabled={trialLoading}
-                  className="fl-btn-primary w-full"
-                >
-                  {trialLoading ? tCommon('loading') : `${t('voiceOpen')} →`}
-                </button>
-              </div>
-            )}
             {error && (
               <div className="border-fl-error/40 text-fl-error-fg border px-4 py-3 font-mono text-xs">
                 ✕ {error}
@@ -955,40 +827,6 @@ export default function AssessmentPage() {
         loading={submitting}
         error={error}
       />
-    )
-  }
-
-  // ── Voice trial offer ─────────────────────────────────────────────────────
-  if (step === 'voice-trial-offer') {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center p-6">
-        <div className="border-fl-border bg-fl-surface w-full max-w-md border">
-          <div className="border-fl-border flex items-center gap-2 border-b px-6 py-4">
-            <span className="text-fl-label text-fl-muted-3">●</span>
-            <span className="text-fl-label text-fl-muted-2 font-mono tracking-widest uppercase">
-              {tConversation('title')}
-            </span>
-          </div>
-          <div className="space-y-6 p-8 text-center">
-            <div>
-              <p className="text-fl-label text-fl-muted-3 mb-2 font-mono tracking-widest uppercase">
-                {t('cefrLevel')}
-              </p>
-              <p className="text-fl-fg font-mono text-6xl font-bold tracking-widest">
-                {selectedLevel}
-              </p>
-            </div>
-            <AssessmentVoiceOffer
-              key={`${sessionVersion}:${user?.id}`}
-              demoSeconds={voiceTrial?.duration_seconds}
-              onOpen={openVoiceConversation}
-            />
-            <Link href="/plan" className="fl-btn-text w-full">
-              {t('voiceTrialSkip')}
-            </Link>
-          </div>
-        </div>
-      </div>
     )
   }
 

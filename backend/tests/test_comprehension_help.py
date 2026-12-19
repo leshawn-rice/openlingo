@@ -10,7 +10,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.deps import get_redis
 from app.main import app
 from app.models.listening import ListeningAttempt, ListeningExercise
@@ -39,7 +38,6 @@ class HelpRedis(GenerationRedis):
 @pytest_asyncio.fixture(params=["reading", "listening"])
 async def help_case(request, client, db_session, test_user, monkeypatch):
     feature = request.param
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
     redis = HelpRedis()
     app.dependency_overrides[get_redis] = lambda: redis
     user, headers = test_user
@@ -439,19 +437,3 @@ async def test_generation_deadline_cancels_work_before_proxy_timeout(help_case, 
     assert cancelled.is_set()
     assert await case.db.scalar(select(func.count()).select_from(ResourceNativeHelp)) == 0
     assert not any(key.startswith("native_help:") for key in case.redis._store)
-
-
-@pytest.mark.asyncio
-async def test_help_uses_readonly_access_after_quota_exhaustion(help_case, monkeypatch):
-    from app.services import freemium_service
-
-    case = help_case
-    attempt_id = await submit(case)
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    check = AsyncMock(return_value=SimpleNamespace(limit=1, remaining=0, allowed=False))
-    monkeypatch.setattr(freemium_service, f"check_{case.feature}_quota", check)
-    url = explanation_url(case, attempt_id)
-    assert (await case.client.post(url, headers=case.headers)).status_code == 200
-    check.return_value = SimpleNamespace(limit=0, remaining=0, allowed=False)
-    assert (await case.client.post(url, headers=case.headers)).status_code == 402
-    assert case.llm.await_count == 1

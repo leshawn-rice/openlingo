@@ -14,9 +14,7 @@ import type {
   SentenceOrderChallenge,
 } from '@/lib/sentence-order'
 import { useLanguageStore } from '@/store/language'
-import { useFreemiumStore } from '@/store/freemium'
 import { useAuthStore } from '@/store/auth'
-import { PremiumResultOffer } from '@/components/billing/PremiumResultOffer'
 
 const optionClass =
   'border-fl-border hover:border-fl-border-2 text-fl-fg border px-4 py-2 text-sm disabled:opacity-40'
@@ -43,7 +41,6 @@ function SentenceOrderSessionContent() {
   const [abandon, setAbandon] = useState(false)
   const mutation = useRef<AbortController | null>(null)
   const busyRef = useRef(false)
-  const [completedNow, setCompletedNow] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -54,7 +51,6 @@ function SentenceOrderSessionContent() {
     let failures = 0
     let end = Infinity
     setSession(null)
-    setCompletedNow(false)
     setError(false)
     setBusy(false)
     setAbandon(false)
@@ -85,7 +81,7 @@ function SentenceOrderSessionContent() {
             return
           }
           timer = setTimeout(() => void load(), 5000)
-        } else void useFreemiumStore.getState().fetchStatus(true)
+        }
       } catch (e) {
         if (!current()) return
         failures += 1
@@ -141,11 +137,6 @@ function SentenceOrderSessionContent() {
       )
       if (!current()) return
       setSession(data)
-      setCompletedNow(
-        action === 'answer' &&
-          session.status === 'ready' &&
-          data.status === 'completed'
-      )
       setAbandon(false)
       if (action === 'answer') useLanguageStore.getState().invalidateLanguages()
     } catch {
@@ -411,9 +402,6 @@ function SentenceOrderSessionContent() {
             </Link>
           </div>
         </section>
-      )}
-      {completedNow && session?.status === 'completed' && (
-        <PremiumResultOffer feature="games" />
       )}
       <ConfirmDialog
         open={abandon}

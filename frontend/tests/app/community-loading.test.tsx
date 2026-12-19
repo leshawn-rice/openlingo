@@ -100,7 +100,6 @@ beforeEach(() => {
     username: 'admin',
     displayName: 'Admin',
     role: 'admin',
-    subscription_status: 'active',
     conversation_max_duration: 300,
     conversation_inactivity_timeout: 30,
   })

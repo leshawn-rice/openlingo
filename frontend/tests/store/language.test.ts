@@ -820,7 +820,9 @@ describe('useLanguageStore — addLanguage', () => {
       timeout.mockReturnValueOnce(controller.signal)
       const pending = Promise.withResolvers<Response>()
       mockApiFetch.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(
-        mockResponse({ languages: [{ target_language: 'en-GB', is_active: true }] })
+        mockResponse({
+          languages: [{ target_language: 'en-GB', is_active: true }],
+        })
       )
       const adding = useLanguageStore.getState().addLanguage('es-ES')
       expect(timeout).toHaveBeenCalledWith(20_000)
@@ -846,22 +848,31 @@ describe('useLanguageStore — addLanguage', () => {
       expect(await addLanguage('pt-PT')).toBe(confirmed)
       expect(useLanguageStore.getState().needsRefresh).toBe(true)
       expect(await addLanguage('pt-PT')).toBe(false)
-      expect(mockApiFetch.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual(['POST', 'GET'])
+      expect(
+        mockApiFetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
+      ).toEqual(['POST', 'GET'])
     }
   )
 
-  it.each([408, 503])('recognizes the active addition after HTTP %s using only GET', async (status) => {
-    const pending = Promise.withResolvers<Response>()
-    mockApiFetch.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(
-      mockResponse({ languages: [{ target_language: 'es-ES', is_active: true }] })
-    )
-    const { addLanguage } = useLanguageStore.getState()
-    const adding = addLanguage('es-ES')
-    expect(await addLanguage('es-ES')).toBe(false)
-    pending.resolve(mockResponse(null, false, status))
-    expect(await adding).toBe(true)
-    expect(mockApiFetch.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual(['POST', 'GET'])
-  })
+  it.each([408, 503])(
+    'recognizes the active addition after HTTP %s using only GET',
+    async (status) => {
+      const pending = Promise.withResolvers<Response>()
+      mockApiFetch.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(
+        mockResponse({
+          languages: [{ target_language: 'es-ES', is_active: true }],
+        })
+      )
+      const { addLanguage } = useLanguageStore.getState()
+      const adding = addLanguage('es-ES')
+      expect(await addLanguage('es-ES')).toBe(false)
+      pending.resolve(mockResponse(null, false, status))
+      expect(await adding).toBe(true)
+      expect(
+        mockApiFetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
+      ).toEqual(['POST', 'GET'])
+    }
+  )
 })
 
 describe('useLanguageStore — removeLanguage', () => {

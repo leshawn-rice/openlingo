@@ -2,18 +2,15 @@
 
 import json
 from collections import Counter
-from datetime import UTC, datetime, timedelta
 from html import unescape
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import select, update
 from starlette.datastructures import Headers
 from starlette.websockets import WebSocketDisconnect
 
-from app.core.config import Settings, settings
 from app.data.situations import SITUATION_CONTEXT_PREFIX, SITUATIONS
 from app.models.conversation import Conversation
 from app.models.flashcard import Flashcard
@@ -21,10 +18,8 @@ from app.models.user_language import UserLanguage
 from app.routers import conversation as router
 from app.routers import flashcards as flashcards_router
 from app.schemas.flashcards import GeneratedFlashcard
-from app.services import freemium_service
 from app.services.conversation_pipeline import ConversationPipeline
 from app.services.prompts.tutor import build_conversation_system_prompt
-from app.services.quota_service import QuotaDecision
 from app.services.situations import load_situation_practice
 from tests.conftest import make_study_plan
 
@@ -37,25 +32,6 @@ async def situation_plan(db_session, test_user):
     )
     await db_session.commit()
     return plan
-
-
-@pytest.fixture
-def situation_usage(monkeypatch, voice_runtime, mock_redis):
-    """Exercise the real Redis recorder with an in-memory INCRBY/EXPIRE stand-in."""
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_SITUATIONS_WEEKLY", 1)
-
-    async def increment(script, count, key, amount, ttl):
-        assert script == freemium_service._INCR_WITH_TTL_LUA
-        assert count == 1
-        assert 0 < int(ttl) <= 7 * 86400
-        value = int(await mock_redis.get(key) or 0) + int(amount)
-        await mock_redis.set(key, value)
-        return value
-
-    recorder = AsyncMock(side_effect=increment)
-    monkeypatch.setattr(mock_redis, "eval", recorder, raising=False)
-    return recorder
 
 
 def situation_socket(headers, plan_id):
@@ -84,9 +60,6 @@ async def test_catalog_is_owned_plan_scoped_and_free_to_read(
     client, test_user, situation_plan, monkeypatch, mock_redis
 ):
     user, headers = test_user
-    monkeypatch.setattr(settings, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(settings, "FREEMIUM_SITUATIONS_WEEKLY", 0)
-    key = freemium_service._situations_week_key(user.id)
     response = await client.get(
         "/api/situations", headers=headers, params={"study_plan_id": situation_plan.id}
     )
@@ -105,7 +78,6 @@ async def test_catalog_is_owned_plan_scoped_and_free_to_read(
         "social": 10,
         "work": 10,
     }
-    assert await mock_redis.get(key) is None
 
 
 @pytest.mark.parametrize("unavailable", ["foreign", "inactive", "missing", "wrong_track"])
@@ -203,25 +175,15 @@ async def test_voice_source_ignores_mutable_language_and_untrusted_context(
         {"situation_id": "medical_appointment", "situation_study_plan_id": 2_147_483_648},
     ],
 )
-async def test_invalid_source_fails_before_any_access_or_quota_check(
-    monkeypatch, voice_runtime, payload
-):
-    access = AsyncMock()
-    quota = AsyncMock()
-    monkeypatch.setattr(router, "_check_voice_access", access)
-    monkeypatch.setattr(router, "check_situations_quota", quota)
+async def test_invalid_source_fails_before_any_quota_check(voice_runtime, payload):
     ws = await voice_runtime.start(**payload)
     ws.send_json.assert_awaited_once_with({"type": "error", "code": "situation_unavailable"})
     ws.close.assert_awaited_once_with(code=1008)
-    access.assert_not_awaited()
-    quota.assert_not_awaited()
     voice_runtime.quotas.assert_not_awaited()
     voice_runtime.factory.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "other_source", ["lesson_id", "grammar_practice_session_id", "voice_trial_token"]
-)
+@pytest.mark.parametrize("other_source", ["lesson_id", "grammar_practice_session_id"])
 async def test_voice_sources_are_exclusive_by_presence(
     monkeypatch, situation_plan, voice_runtime, other_source
 ):
@@ -258,215 +220,24 @@ async def test_voice_refuses_unavailable_plan_without_fallback(
     voice_runtime.quotas.assert_not_awaited()
 
 
-async def test_started_session_consumes_once_globally_and_status_exposes_balance(
-    client, db_session, test_user, situation_plan, voice_runtime, situation_usage
-):
-    user, headers = test_user
-    await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    situation_usage.assert_awaited_once()
-    assert situation_usage.await_args.args[2] == freemium_service._situations_week_key(user.id)
-    assert situation_usage.await_args.args[3] == "1"
-    status = await client.get("/api/freemium/status", headers=headers)
-    assert status.status_code == 200
-    assert status.json()["situations_remaining"] == 0
-    assert status.json()["situations_limit"] == 1
-    other_plan = await make_study_plan(db_session, user_id=user.id, cefr_level="C1")
-    await db_session.commit()
-    ws = await voice_runtime.start(
-        situation_id="share_proposal", situation_study_plan_id=other_plan.id
-    )
-    ws.send_json.assert_awaited_once_with(
-        {
-            "type": "error",
-            "code": "subscription_required",
-            "feature": "situations",
-            "reason": "freemium_exhausted",
-            "remaining": 0,
-            "limit": 1,
-        }
-    )
-    ws.close.assert_awaited_once_with(code=1008)
-    situation_usage.assert_awaited_once()
-    voice_runtime.quotas.assert_awaited_once()
-
-
-@pytest.mark.parametrize("bypass", ["disabled", "active", "trialing", "freemium_trial"])
-async def test_feature_exemptions_do_not_consume_but_preserve_voice_limits(
-    monkeypatch, situation_plan, voice_runtime, situation_usage, bypass
-):
-    monkeypatch.setattr(settings, "FREEMIUM_SITUATIONS_WEEKLY", 0)
-    if bypass == "disabled":
-        monkeypatch.setattr(settings, "STRIPE_ENABLED", False)
-    elif bypass == "freemium_trial":
-        monkeypatch.setattr(settings, "FREEMIUM_TRIAL_ENABLED", True)
-        voice_runtime.user.freemium_trial_ends_at = (datetime.now(UTC) + timedelta(days=1)).replace(
-            tzinfo=None
-        )
-    else:
-        voice_runtime.user.subscription_status = bypass
-    ws = await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    ws.send_json.assert_awaited_once_with({"type": "situation_started"})
-    situation_usage.assert_not_awaited()
-    voice_runtime.quotas.assert_awaited_once()
-    voice_runtime.pipeline.run.assert_awaited_once()
-
-
-async def test_quota_zero_blocks_even_admin(
-    monkeypatch, situation_plan, voice_runtime, situation_usage
-):
-    monkeypatch.setattr(settings, "FREEMIUM_SITUATIONS_WEEKLY", 0)
-    voice_runtime.user.role = "admin"
-    ws = await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    error = ws.send_json.await_args.args[0]
-    assert error["reason"] == "freemium_exhausted"
-    assert error["limit"] == 0
-    situation_usage.assert_not_awaited()
-    voice_runtime.quotas.assert_not_awaited()
-
-
-async def test_unavailable_feature_quota_fails_closed_without_exhaustion_metadata(
-    monkeypatch, situation_plan, voice_runtime, situation_usage
-):
-    monkeypatch.setattr(
-        router, "check_situations_quota", AsyncMock(side_effect=ConnectionError("offline"))
-    )
-    ws = await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    ws.send_json.assert_awaited_once_with(
-        {
-            "type": "error",
-            "code": "subscription_required",
-            "feature": "situations",
-            "reason": "freemium_unavailable",
-        }
-    )
-    situation_usage.assert_not_awaited()
-    voice_runtime.quotas.assert_not_awaited()
-
-
-@pytest.mark.parametrize("failure", ["voice_access", "general_quota", "persistence"])
-async def test_failed_startup_does_not_consume_situation(
-    monkeypatch, situation_plan, voice_runtime, situation_usage, failure
-):
-    if failure == "voice_access":
-        monkeypatch.setattr(
-            router,
-            "_check_voice_access",
-            AsyncMock(
-                return_value=(
-                    False,
-                    False,
-                    None,
-                    0,
-                    {"reason": "freemium_exhausted", "feature": "voice"},
-                )
-            ),
-        )
-    elif failure == "general_quota":
-        voice_runtime.quotas.side_effect = None
-        voice_runtime.quotas.return_value = QuotaDecision(0, "quota_exceeded_time", "Limit", 1008)
-    else:
-        monkeypatch.setattr(
-            router, "ConversationModel", MagicMock(side_effect=RuntimeError("database unavailable"))
-        )
-    ws = await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    assert ws.send_json.await_args.args[0]["type"] == "error"
-    situation_usage.assert_not_awaited()
-    voice_runtime.pipeline.run.assert_not_awaited()
-
-
-async def test_disabled_speech_services_do_not_consume_situation(
-    test_user, situation_plan, voice_runtime, situation_usage
+async def test_disabled_speech_services_do_not_start_situation(
+    test_user, situation_plan, voice_runtime
 ):
     ws = situation_socket(test_user[1], situation_plan.id)
     ws.app.state.tts_service = None
     await router.conversation_ws(ws)
     assert ws.send_json.await_args.args[0]["code"] == "services_disabled"
-    situation_usage.assert_not_awaited()
     voice_runtime.pipeline.run.assert_not_awaited()
 
 
-async def test_failed_start_acknowledgement_does_not_consume(
-    test_user, situation_plan, voice_runtime, situation_usage
+async def test_failed_start_acknowledgement_does_not_run_pipeline(
+    test_user, situation_plan, voice_runtime
 ):
     ws = situation_socket(test_user[1], situation_plan.id)
     ws.send_json.side_effect = WebSocketDisconnect(1006)
     await router.conversation_ws(ws)
-    situation_usage.assert_not_awaited()
     voice_runtime.pipeline.run.assert_not_awaited()
     voice_runtime.pipeline.cleanup.assert_awaited_once()
-
-
-async def test_consumption_follows_acknowledgement_and_precedes_provider_work(
-    test_user, situation_plan, voice_runtime, situation_usage
-):
-    ws = situation_socket(test_user[1], situation_plan.id)
-
-    async def acknowledge(message):
-        assert message == {"type": "situation_started"}
-        situation_usage.assert_not_awaited()
-
-    async def provider_failure(_ws):
-        situation_usage.assert_awaited_once()
-        raise RuntimeError("provider failed")
-
-    ws.send_json.side_effect = acknowledge
-    voice_runtime.pipeline.run.side_effect = provider_failure
-    with pytest.raises(RuntimeError, match="provider failed"):
-        await router.conversation_ws(ws)
-    situation_usage.assert_awaited_once()
-    voice_runtime.pipeline.cleanup.assert_awaited_once()
-
-
-async def test_recording_failure_does_not_cancel_admitted_session(
-    situation_plan, voice_runtime, situation_usage
-):
-    situation_usage.side_effect = ConnectionError("offline")
-    ws = await voice_runtime.start(
-        situation_id="medical_appointment", situation_study_plan_id=situation_plan.id
-    )
-    ws.send_json.assert_awaited_once_with({"type": "situation_started"})
-    situation_usage.assert_awaited_once()
-    voice_runtime.pipeline.run.assert_awaited_once()
-
-
-async def test_warmup_does_not_consume_situations(client, test_user, situation_usage, monkeypatch):
-    monkeypatch.setattr(router, "_warmup_tts", AsyncMock())
-    monkeypatch.setattr(router, "_warmup_stt", AsyncMock())
-    response = await client.post("/api/conversation/warmup", headers=test_user[1])
-    assert response.status_code == 200
-    assert response.json() == {"status": "ready"}
-    situation_usage.assert_not_awaited()
-
-
-async def test_weekly_allowance_resets_at_monday_utc(
-    monkeypatch, mock_redis, voice_runtime, situation_usage
-):
-    now = datetime(2027, 1, 3, 23, 59, 59, tzinfo=UTC)
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now
-
-    monkeypatch.setattr(freemium_service, "datetime", Clock)
-    user_id = voice_runtime.user.id
-    assert (await freemium_service.check_situations_quota(mock_redis, user_id)).remaining == 1
-    await freemium_service.record_situation_usage(mock_redis, user_id)
-    assert situation_usage.await_args.args[2] == f"freemium:situations:{user_id}:2026-W53"
-    assert situation_usage.await_args.args[4] == "1"
-    assert (await freemium_service.check_situations_quota(mock_redis, user_id)).allowed is False
-    now = datetime(2027, 1, 4, tzinfo=UTC)
-    assert (await freemium_service.check_situations_quota(mock_redis, user_id)).remaining == 1
 
 
 async def test_word_save_keeps_original_plan_after_selection_and_plan_status_change(
@@ -654,8 +425,3 @@ async def test_situation_context_survives_greeting_turns_and_tool_free_fallback(
     assert "medical_appointment" in pipeline.system_prompt
     ws.close.assert_not_awaited()
     assert all(c.args[0]["type"] != "session_end" for c in ws.send_json.await_args_list)
-
-
-def test_situations_quota_rejects_negative_configuration():
-    with pytest.raises(ValidationError):
-        Settings(FREEMIUM_SITUATIONS_WEEKLY=-1)

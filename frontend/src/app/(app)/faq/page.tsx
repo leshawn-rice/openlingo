@@ -4,7 +4,6 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { useAuthStore } from '@/store/auth'
-import { useConfigStore } from '@/store/config'
 import { trackBrowserEvent } from '@/lib/analytics'
 import { useTargetLanguageList } from '@/hooks/useTargetLanguageList'
 
@@ -25,7 +24,6 @@ export default function FAQPage() {
   const languages = useTargetLanguageList()
   const [open, setOpen] = useState<string | null>(null)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
-  const showSubscription = useConfigStore((s) => s.loaded && s.stripeEnabled)
 
   const strong = (chunks: React.ReactNode) => (
     <strong className="text-fl-fg">{chunks}</strong>
@@ -51,8 +49,6 @@ export default function FAQPage() {
   const grammarLink = link('/grammar')
   const gamesLink = link('/games')
   const memoriesLink = link('/settings/account#memories')
-  const usageLink = link('/settings/studies#usage')
-  const billingLink = link('/settings/plan')
 
   const workflowSteps = [
     t('workflowStep1'),
@@ -169,26 +165,6 @@ export default function FAQPage() {
       ],
     },
   ]
-
-  if (showSubscription) {
-    sections.push({
-      id: 'subscription',
-      title: t('sectionSubscription'),
-      items: [
-        { id: 'plans', q: t('q_plans'), a: t.rich('a_plans', { billingLink }) },
-        {
-          id: 'quotas',
-          q: t('q_quotas'),
-          a: t.rich('a_quotas', { usageLink }),
-        },
-        {
-          id: 'cancelSubscription',
-          q: t('q_cancelSubscription'),
-          a: t.rich('a_cancelSubscription', { billingLink, strong }),
-        },
-      ],
-    })
-  }
 
   sections.push({
     id: 'account',

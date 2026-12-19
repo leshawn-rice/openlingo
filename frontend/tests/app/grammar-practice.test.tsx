@@ -23,7 +23,6 @@ import {
 } from '@/lib/grammar-practice'
 import { useAuthStore } from '@/store/auth'
 import { useLanguageStore } from '@/store/language'
-import { useFreemiumStore } from '@/store/freemium'
 import { useConfigStore } from '@/store/config'
 import { getLanguageByCode } from '@/lib/target-languages'
 
@@ -41,12 +40,6 @@ vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }))
 vi.mock('@/lib/grammar-practice', async (original) => ({
   ...(await original<typeof import('@/lib/grammar-practice')>()),
   practiceRequest: vi.fn(),
-}))
-vi.mock('@/components/billing/FreemiumQuotaBanner', () => ({
-  FreemiumQuotaBanner: () => null,
-}))
-vi.mock('@/components/billing/PaywallBanner', () => ({
-  PaywallBanner: () => <div>paywall</div>,
 }))
 
 const id = 'c08ae315-59fb-41f6-b516-78206d09bbab'
@@ -92,8 +85,6 @@ const initial: Session = {
 const history: PracticeHistory = {
   study_plan_id: 4,
   target_language: 'en-GB',
-  quota: { remaining: 3, limit: 3 },
-  limited: true,
   topic: {
     id: 7,
     slug: 'present-simple',
@@ -135,13 +126,7 @@ beforeEach(() => {
     userLanguages: [],
     fetchLanguages,
   })
-  useFreemiumStore.setState({
-    status: null,
-    loaded: false,
-    lastFetch: 0,
-    fetchStatus: vi.fn().mockResolvedValue(undefined),
-  })
-  useConfigStore.setState({ stripeEnabled: true })
+  useConfigStore.setState({})
 })
 afterEach(() => vi.useRealTimers())
 
@@ -152,8 +137,6 @@ describe('grammar library and captured resource context', () => {
       const library = {
         study_plan_id: 9,
         target_language: 'ja-JP',
-        quota: history.quota,
-        limited: true,
         topics: [{ ...history.topic, title: 'Japanese topic' }],
         total: 1,
       }
@@ -276,8 +259,6 @@ describe('grammar library and captured resource context', () => {
       .mockResolvedValueOnce({
         study_plan_id: 4,
         target_language: 'en-GB',
-        quota: history.quota,
-        limited: true,
         topics: [history.topic],
         total: 1,
       })
@@ -348,55 +329,6 @@ describe('grammar library and captured resource context', () => {
       study_plan_id: 9,
       target_language: 'ja-JP',
     })
-  })
-
-  it('reconciles a confirmed midnight quota refill after an initially exhausted GET without a 402', async () => {
-    const quota = {
-      trial_active: false,
-      trial_ends_at: null,
-      chat_remaining: 1,
-      chat_limit: 1,
-      lessons_remaining: 1,
-      lessons_limit: 1,
-      listening_remaining: 1,
-      listening_limit: 1,
-      reading_remaining: 1,
-      reading_limit: 1,
-      games_remaining: 3,
-      games_limit: 3,
-      voice_remaining_seconds: 60,
-      voice_limit_seconds: 60,
-      grammar_practice_remaining: 0,
-      grammar_practice_limit: 3,
-    }
-    useFreemiumStore.setState({
-      status: quota,
-      lastFetch: Date.UTC(2026, 10, 16, 23, 59),
-    })
-    vi.mocked(practiceRequest)
-      .mockResolvedValueOnce({ ...history, quota: { remaining: 0, limit: 3 } })
-      .mockResolvedValue(history)
-    render(<PracticeCatalog topicId="7" />)
-    expect(await screen.findByText('paywall')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'generate' })).toBeDisabled()
-    act(() =>
-      useFreemiumStore.setState({
-        status: { ...quota, grammar_practice_remaining: 3 },
-        lastFetch: Date.UTC(2026, 10, 17),
-      })
-    )
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'generate' })).toBeEnabled()
-    )
-    expect(screen.queryByText('paywall')).not.toBeInTheDocument()
-    expect(practiceRequest).toHaveBeenCalledTimes(2)
-    act(() =>
-      useFreemiumStore.setState({
-        status: { ...quota, grammar_practice_remaining: 3 },
-        lastFetch: Date.UTC(2026, 10, 17, 0, 1),
-      })
-    )
-    expect(practiceRequest).toHaveBeenCalledTimes(2)
   })
 
   it('captures the plan before the click and opens an idempotently returned existing topic', async () => {
@@ -494,8 +426,6 @@ describe('grammar library and captured resource context', () => {
     vi.mocked(practiceRequest).mockResolvedValue({
       study_plan_id: 4,
       target_language: 'en-GB',
-      quota: history.quota,
-      limited: true,
       topics: [history.topic],
       total: 21,
     })
@@ -529,8 +459,6 @@ describe('grammar library and captured resource context', () => {
     vi.mocked(practiceRequest).mockResolvedValue({
       study_plan_id: null,
       target_language: 'en-GB',
-      quota: history.quota,
-      limited: true,
       topics: [],
       total: 0,
     })
@@ -538,10 +466,9 @@ describe('grammar library and captured resource context', () => {
     expect(
       await screen.findByRole('heading', { name: 'noPlanTitle' })
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: 'startAssessment' })).toHaveAttribute(
-      'href',
-      '/assessment'
-    )
+    expect(
+      screen.getByRole('link', { name: 'startAssessment' })
+    ).toHaveAttribute('href', '/assessment')
     expect(screen.queryByText('empty')).not.toBeInTheDocument()
   })
 
@@ -549,8 +476,6 @@ describe('grammar library and captured resource context', () => {
     vi.mocked(practiceRequest).mockResolvedValue({
       study_plan_id: null,
       target_language: 'en-GB',
-      quota: history.quota,
-      limited: true,
       topics: [history.topic],
       total: 1,
     })
@@ -571,8 +496,6 @@ describe('grammar library and captured resource context', () => {
     vi.mocked(practiceRequest).mockResolvedValue({
       study_plan_id: 4,
       target_language: 'en-GB',
-      quota: history.quota,
-      limited: true,
       topics: [],
       total: 0,
     })
@@ -585,28 +508,6 @@ describe('grammar library and captured resource context', () => {
     expect(
       screen.queryByRole('heading', { name: 'noPlanTitle' })
     ).not.toBeInTheDocument()
-  })
-
-  it('keeps history and saved sessions usable with no plan and exhausted quota', async () => {
-    vi.mocked(practiceRequest).mockResolvedValue({
-      ...history,
-      study_plan_id: null,
-      quota: { remaining: 0, limit: 3 },
-    })
-    render(<PracticeCatalog topicId="7" />)
-    expect(await screen.findByText('paywall')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'generate' })).toBeDisabled()
-    expect(screen.getByRole('link', { name: /ready/ })).toHaveAttribute(
-      'href',
-      `/grammar-practice/sessions/${id}`
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'next' }))
-    await waitFor(() =>
-      expect(practiceRequest).toHaveBeenCalledWith(
-        '/topics/7?skip=10&limit=10',
-        expect.anything()
-      )
-    )
   })
 
   it('does not open theory or generate in another active language while retaining saved sessions', async () => {
@@ -958,26 +859,6 @@ describe('grammar creation recovery', () => {
     ).toHaveAttribute('href', `/grammar-practice/sessions/${id}`)
     expect(sessionStorage.getItem(pendingPracticeKey(7))).toBeNull()
   })
-
-  it.each(['freemium_exhausted', 'freemium_unavailable'])(
-    'distinguishes quota denial from unavailability: %s',
-    async (code) => {
-      vi.mocked(practiceRequest)
-        .mockResolvedValueOnce(history)
-        .mockRejectedValueOnce(new PracticeRequestError(402, code))
-      render(<PracticeCatalog topicId="7" />)
-      fireEvent.click(await screen.findByRole('button', { name: 'generate' }))
-      if (code === 'freemium_exhausted')
-        expect(await screen.findByText('paywall')).toBeVisible()
-      else {
-        expect(await screen.findByRole('alert')).toHaveTextContent(
-          'errorMessage'
-        )
-        expect(screen.queryByText('paywall')).not.toBeInTheDocument()
-      }
-      expect(screen.getByRole('link', { name: /ready/ })).toBeVisible()
-    }
-  )
 
   it('ignores late creation navigation after a language switch', async () => {
     const pending = deferred<Session>()

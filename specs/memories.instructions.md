@@ -45,7 +45,7 @@ and clear-all decisions. Database uniqueness remains the final exact-duplicate g
 
 ## REST API
 
-Memory management requires authentication only. It is not gated by subscription, freemium, or
+Memory management requires authentication only. It is not gated by
 maintenance.
 
 - `GET /api/memories`: `60/minute`; returns the complete global collection oldest-first.

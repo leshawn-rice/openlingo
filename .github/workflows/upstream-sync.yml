@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Leshawn Rice and the OpenLingo contributors
+# SPDX-License-Identifier: MIT
+#
+# Proposes upstream FreeLingo changes for review. It never merges into main:
+# - a clean merge is pushed to an upstream-sync/* branch, PR checks are dispatched on it,
+#   and a pull request is opened with the fork-guard report;
+# - a conflicting merge opens (or updates) an issue listing the new commits and conflicted
+#   files, to be resolved locally as described in UPSTREAM_SYNC.md.
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays 06:17 UTC
+  workflow_dispatch:
+
+# Deny everything by default; the job requests only what it needs.
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/artcc/freelingo.git
+  UPSTREAM_BRANCH: main
+  BASE_BRANCH: main
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the upstream-sync/* branch
+      pull-requests: write # open the review PR
+      issues: write # report conflicts
+      actions: write # dispatch PR checks on the sync branch
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch upstream
+        id: fetch
+        run: |
+          set -euo pipefail
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          upstream_sha="$(git rev-parse "upstream/$UPSTREAM_BRANCH")"
+          count="$(git rev-list --count "HEAD..upstream/$UPSTREAM_BRANCH")"
+          short="$(git rev-parse --short "$upstream_sha")"
+          echo "sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "branch=upstream-sync/$short" >> "$GITHUB_OUTPUT"
+          # Upstream commit subjects are untrusted text: keep them in a file, never in expressions.
+          git log --no-merges --format='- %h %s' "HEAD..upstream/$UPSTREAM_BRANCH" > "$RUNNER_TEMP/commits.md"
+          echo "$count new upstream commit(s) up to $short"
+
+      - name: Skip if already proposed
+        id: existing
+        if: steps.fetch.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.fetch.outputs.branch }}
+          SHORT: ${{ steps.fetch.outputs.short }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Branch $BRANCH already exists."; exit 0
+          fi
+          if [ -n "$(gh issue list --state open --search "Upstream sync conflict $SHORT in:title" --json number --jq '.[].number')" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "A conflict issue for $SHORT is already open."; exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Merge upstream
+        id: merge
+        if: steps.fetch.outputs.count != '0' && steps.existing.outputs.skip == 'false'
+        env:
+          BRANCH: ${{ steps.fetch.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          if git merge --no-ff --no-edit "upstream/$UPSTREAM_BRANCH"; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+            if python3 scripts/fork-guard.py > "$RUNNER_TEMP/guard.txt" 2>&1; then
+              echo "guard=passed" >> "$GITHUB_OUTPUT"
+            else
+              echo "guard=failed" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U | sed 's/^/- /' > "$RUNNER_TEMP/conflicts.md"
+            git merge --abort
+          fi
+
+      - name: Open pull request
+        if: steps.merge.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.fetch.outputs.branch }}
+          SHORT: ${{ steps.fetch.outputs.short }}
+          COUNT: ${{ steps.fetch.outputs.count }}
+          GUARD: ${{ steps.merge.outputs.guard }}
+        run: |
+          set -euo pipefail
+          # Pushing changes to .github/workflows/ requires a token with the workflow scope, which
+          # GITHUB_TOKEN never has; such syncs fail here and must be merged locally.
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          {
+            echo "## Summary"
+            echo "Merges $COUNT upstream FreeLingo commit(s), up to \`$SHORT\`, into \`$BASE_BRANCH\`."
+            echo "Merged cleanly. Fork guard: **$GUARD**."
+            echo
+            echo "## Changes"
+            cat "$RUNNER_TEMP/commits.md"
+            echo
+            echo "## Validation"
+            echo "- PR checks are dispatched on this branch by the sync workflow."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/guard.txt"
+            echo '```'
+            echo
+            echo "## Notes"
+            echo "Review upstream code before merging; follow UPSTREAM_SYNC.md. Do not enable auto-merge."
+          } > "$RUNNER_TEMP/pr.md"
+          gh pr create --base "$BASE_BRANCH" --head "$BRANCH" \
+            --title "Sync upstream FreeLingo ($SHORT)" --body-file "$RUNNER_TEMP/pr.md" --label enhancement
+          gh workflow run pr-checks.yml --ref "$BRANCH"
+
+      - name: Report conflicts
+        if: steps.merge.outputs.clean == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHORT: ${{ steps.fetch.outputs.short }}
+          COUNT: ${{ steps.fetch.outputs.count }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Merging $COUNT upstream FreeLingo commit(s), up to \`$SHORT\`, conflicts with \`$BASE_BRANCH\`."
+            echo
+            echo "### Conflicted files"
+            cat "$RUNNER_TEMP/conflicts.md"
+            echo
+            echo "### New upstream commits"
+            cat "$RUNNER_TEMP/commits.md"
+            echo
+            echo "Resolve locally by following UPSTREAM_SYNC.md, then open a pull request."
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "Upstream sync conflict $SHORT" --body-file "$RUNNER_TEMP/issue.md" --label enhancement

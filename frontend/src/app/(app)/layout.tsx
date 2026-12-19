@@ -6,14 +6,12 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { ChevronDown } from 'lucide-react'
-import { useAuthStore, isSubscribed } from '@/store/auth'
+import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
 import { apiFetch, requestAccessToken } from '@/lib/api'
 import { accountPrivacyHref, loginHrefForPage } from '@/lib/login-navigation'
 import { mapUser } from '@/lib/mappers'
 import { useLogout } from '@/hooks/useLogout'
-import { useTrialStatus } from '@/hooks/useTrialStatus'
-import { useFreemiumStatusRefresh } from '@/hooks/useFreemiumStatusRefresh'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ContactFormModal } from '@/components/ui/contact-form-modal'
 import { LoadingBar } from '@/components/ui/loading-bar'
@@ -125,8 +123,6 @@ function VerificationBanner() {
 function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const tNav = useTranslations('nav')
   const tCommon = useTranslations('common')
-  const tBilling = useTranslations('billing')
-  const tPremium = useTranslations('premiumOffer')
   const pathname = usePathname()
   const locale = useLocale()
   const collator = new Intl.Collator(locale)
@@ -192,22 +188,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   >({})
   const [contactOpen, setContactOpen] = useState(false)
   const [feedbackUnreadCount, setFeedbackUnreadCount] = useState(0)
-
-  const PREMIUM_HREFS = new Set([
-    '/chat',
-    '/listening',
-    '/reading',
-    '/conversation',
-    '/grammar-practice',
-    '/situations',
-  ])
-  const stripeEnabled = useConfigStore((s) => s.stripeEnabled)
-  const configLoaded = useConfigStore((s) => s.loaded)
-  const showPremiumBadge = stripeEnabled && !isSubscribed(user, stripeEnabled)
-  const showPremiumAction = configLoaded && !!user && showPremiumBadge
-  const { trialDaysLeft } = useTrialStatus()
   const shellReady = !initializing && !!user && user.learning_goals !== null
-  useFreemiumStatusRefresh(shellReady)
 
   // On every page load, Zustand is empty. Use the httpOnly refresh cookie
   // to silently get a new access token, then fetch /me to populate the user.
@@ -218,7 +199,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     const obsolete = () =>
       canceled || useAuthStore.getState().sessionVersion !== sessionVersion
     async function init() {
-      // Load Stripe config once (non-blocking)
+      // Load public config once (non-blocking)
       loadConfig()
       try {
         if (!accessToken) {
@@ -269,10 +250,10 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     }
 
     loadFeedbackUnreadCount()
-    window.addEventListener('freelingo:feedback-read', loadFeedbackUnreadCount)
+    window.addEventListener('openlingo:feedback-read', loadFeedbackUnreadCount)
     return () => {
       window.removeEventListener(
-        'freelingo:feedback-read',
+        'openlingo:feedback-read',
         loadFeedbackUnreadCount
       )
     }
@@ -326,9 +307,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         }`}
       >
         <span>{item.label}</span>
-        {showPremiumBadge && PREMIUM_HREFS.has(item.href) && (
-          <span className="text-fl-accent ml-auto shrink-0 text-xs">★</span>
-        )}
         {item.href === '/feedback' && feedbackBadgeText && (
           <span className="text-fl-label ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-600 leading-none font-bold text-white">
             {feedbackBadgeText}
@@ -435,7 +413,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         <div className="border-fl-border flex shrink-0 items-center gap-2 border-b px-5 py-5">
           <Image src="/logo.png" alt="" width={24} height={24} />
           <span className="text-fl-fg font-code text-sm font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </span>
         </div>
 
@@ -443,15 +421,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         <div className="border-fl-border shrink-0 border-b">
           <LanguageSwitcher />
         </div>
-
-        {showPremiumAction && (
-          <Link
-            href="/settings/plan"
-            className="fl-btn-brand mx-4 mt-4 shrink-0"
-          >
-            {tPremium('viewPremium')}
-          </Link>
-        )}
 
         {/* Nav */}
         <nav className="min-h-0 flex-1 overflow-y-auto py-3">
@@ -496,14 +465,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
               <p className="text-fl-label text-fl-muted-4 truncate font-sans">
                 @{user?.username?.toLowerCase()}
               </p>
-              {trialDaysLeft > 0 && (
-                <Link
-                  href="/settings/plan"
-                  className="text-fl-label text-fl-accent focus-visible:outline-fl-accent block truncate font-mono text-xs underline-offset-4 hover:underline focus-visible:outline-2"
-                >
-                  ★ {tBilling('trialDays', { days: trialDaysLeft })}
-                </Link>
-              )}
             </div>
           </div>
           <p className="text-fl-label text-fl-muted-4 font-code mb-2 tracking-wider">
@@ -529,18 +490,8 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
       <div className="bg-fl-bg fixed top-0 right-0 left-0 z-50 flex max-h-svh flex-col md:hidden">
         <div className="border-fl-border flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4 py-1">
           <span className="text-fl-fg font-code text-xs font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </span>
-          {showPremiumAction && (
-            <Link
-              href="/settings/plan"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label={tPremium('viewPremium')}
-              className="fl-btn-brand ml-auto px-2 py-0"
-            >
-              {tPremium('navLabel')}
-            </Link>
-          )}
           <button
             onClick={() => setMobileMenuOpen((o) => !o)}
             className="fl-btn-icon"
@@ -605,15 +556,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
                   </p>
                 </div>
               </div>
-              {trialDaysLeft > 0 && (
-                <Link
-                  href="/settings/plan"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="text-fl-label text-fl-accent focus-visible:outline-fl-accent mb-2 block font-mono text-xs underline-offset-4 hover:underline focus-visible:outline-2"
-                >
-                  ★ {tBilling('trialDays', { days: trialDaysLeft })}
-                </Link>
-              )}
               <p className="text-fl-label text-fl-muted-4 font-code mb-2 tracking-wider">
                 v1.14.65
               </p>

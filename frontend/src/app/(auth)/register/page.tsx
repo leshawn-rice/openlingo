@@ -8,10 +8,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
 import { NATIVE_LANGUAGES } from '@/lib/locales'
-import {
-  checkoutNavigationHref,
-  getSelectedPlan,
-} from '@/lib/checkout-navigation'
+import { authNavigationHref } from '@/lib/auth-navigation'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
 import { PageLoading } from '@/components/ui/page-loading'
@@ -24,7 +21,6 @@ function RegisterForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const invite = searchParams.get('invite')
-  const selectedPlan = getSelectedPlan(searchParams.get('plan'))
   const startSession = useAuthStore((s) => s.startSession)
 
   const [username, setUsername] = useState('')
@@ -119,7 +115,7 @@ function RegisterForm() {
         if (obsolete()) return
         startSession(data.access_token)
         sessionVersion = useAuthStore.getState().sessionVersion
-        router.push(checkoutNavigationHref('/onboarding', selectedPlan))
+        router.push('/onboarding')
       } catch {
         if (obsolete()) return
         setError(t('error'))
@@ -137,7 +133,6 @@ function RegisterForm() {
       marketingEmailOptIn,
       termsAccepted,
       invite,
-      selectedPlan,
       router,
       t,
       startSession,
@@ -150,13 +145,13 @@ function RegisterForm() {
         <div className="mb-10 flex flex-col items-center">
           <Image
             src="/logo.png"
-            alt="FreeLingo"
+            alt="OpenLingo"
             width={100}
             height={100}
             className="mb-4"
           />
           <h1 className="text-fl-fg font-code text-xl font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </h1>
           <p className="text-fl-caption text-fl-muted-2 mt-1 font-mono tracking-widest uppercase">
             {tCommon('tagline')}
@@ -370,18 +365,14 @@ function RegisterForm() {
               >
                 {t('termsAccept')}{' '}
                 <a
-                  href={checkoutNavigationHref('/terms', selectedPlan, invite)}
+                  href={authNavigationHref('/terms', invite)}
                   className="text-fl-muted-1 hover:text-fl-fg underline underline-offset-2 transition-colors"
                 >
                   {t('termsLink')}
                 </a>{' '}
                 {t('andWord')}{' '}
                 <a
-                  href={checkoutNavigationHref(
-                    '/privacy',
-                    selectedPlan,
-                    invite
-                  )}
+                  href={authNavigationHref('/privacy', invite)}
                   className="text-fl-muted-1 hover:text-fl-fg underline underline-offset-2 transition-colors"
                 >
                   {t('privacyLink')}
@@ -431,7 +422,7 @@ function RegisterForm() {
           <p className="text-fl-label text-fl-muted-2 mt-6 text-center font-mono tracking-wide">
             {t('hasAccount')}{' '}
             <Link
-              href={checkoutNavigationHref('/login', selectedPlan, invite)}
+              href={authNavigationHref('/login', invite)}
               className="text-fl-muted-1 hover:text-fl-fg transition-colors"
             >
               {t('login')}
@@ -448,7 +439,6 @@ function RegistrationGate() {
   const tCommon = useTranslations('common')
   const searchParams = useSearchParams()
   const invite = searchParams.get('invite')
-  const selectedPlan = getSelectedPlan(searchParams.get('plan'))
   const allowRegistration = useConfigStore((s) => s.allowRegistration)
   const loadConfig = useConfigStore((s) => s.load)
   const [configLoading, setConfigLoading] = useState(true)
@@ -467,13 +457,13 @@ function RegistrationGate() {
         <div className="mb-10 flex flex-col items-center">
           <Image
             src="/logo.png"
-            alt="FreeLingo"
+            alt="OpenLingo"
             width={100}
             height={100}
             className="mb-4"
           />
           <h1 className="text-fl-fg font-code text-xl font-bold tracking-widest uppercase">
-            FreeLingo
+            OpenLingo
           </h1>
           <p className="text-fl-caption text-fl-muted-2 mt-1 font-mono tracking-widest uppercase">
             {tCommon('tagline')}
@@ -490,7 +480,7 @@ function RegistrationGate() {
             {t('registrationClosed')}
           </p>
           <Link
-            href={checkoutNavigationHref('/login', selectedPlan)}
+            href={authNavigationHref('/login')}
             className="fl-btn-brand w-full"
           >
             {t('login')}

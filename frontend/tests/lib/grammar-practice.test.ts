@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from '@/lib/api'
-import { practiceRequest, PracticeRequestError } from '@/lib/grammar-practice'
+import { practiceRequest } from '@/lib/grammar-practice'
 
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }))
 
@@ -25,26 +25,6 @@ describe('grammar practice transport', () => {
       retryAfter: 12,
     })
   })
-
-  it.each([
-    ['grammar_practice', 'freemium_exhausted'],
-    ['games', 'unavailable'],
-  ])(
-    'only accepts quota metadata for this feature (%s)',
-    async (feature, code) => {
-      vi.mocked(apiFetch).mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            detail: { reason: 'freemium_exhausted', feature },
-          }),
-          { status: 402 }
-        )
-      )
-      await expect(practiceRequest('/topics/1/sessions')).rejects.toEqual(
-        new PracticeRequestError(402, code)
-      )
-    }
-  )
 
   it('combines caller cancellation with a bounded request and no-cache reads', async () => {
     const controller = new AbortController()

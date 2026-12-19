@@ -17,7 +17,6 @@ import { useExerciseGeneration } from '@/hooks/useExerciseGeneration'
 import { getLanguageByCode } from '@/lib/target-languages'
 import { useAuthStore } from '@/store/auth'
 import { useConfigStore } from '@/store/config'
-import { useFreemiumStore } from '@/store/freemium'
 import { useLanguageStore } from '@/store/language'
 import { useLoadingStore } from '@/store/loading'
 
@@ -103,11 +102,9 @@ beforeEach(() => {
     ttsProvider: 'local',
     loaded: true,
     analyticsEnabled: false,
-    stripeEnabled: false,
     maintenanceMode: false,
   })
   useLoadingStore.setState({ count: 0 })
-  useFreemiumStore.setState({ status: null, loaded: false, lastFetch: 0 })
 })
 
 afterEach(() => {
@@ -391,7 +388,7 @@ describe.each([
   })
 
   it('keeps the full material available and offers question help only after submission', async () => {
-    localStorage.removeItem('freelingo:reviewPromptDismissed')
+    localStorage.removeItem('openlingo:reviewPromptDismissed')
     useAuthStore.setState({
       user: {
         id: 1,
@@ -893,10 +890,9 @@ describe.each([
     expect(
       screen.queryByRole('button', { name: 'history' })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'startAssessment' })).toHaveAttribute(
-      'href',
-      '/assessment'
-    )
+    expect(
+      screen.getByRole('link', { name: 'startAssessment' })
+    ).toHaveAttribute('href', '/assessment')
 
     act(() =>
       useLanguageStore.setState({ userLanguages: languages().languages })
@@ -924,36 +920,39 @@ describe.each([
     expect(screen.getByRole('button', { name: 'generate' })).toBeVisible()
   })
 
-  it.each(['freemium_unavailable', 'subscription_required', 'server', 'network'])(
+  it.each(['server', 'network'])(
     'recovers a history %s failure manually without presenting an empty history',
     async (failure) => {
       useLanguageStore.setState({
         activeLanguage: getLanguageByCode('en-GB') ?? null,
         userLanguages: languages().languages,
       })
-      useConfigStore.setState({ stripeEnabled: true })
+      useConfigStore.setState({})
       const response = await ready().json()
       let historyReads = 0
       vi.mocked(fetch).mockImplementation(async (url) => {
         if (String(url).includes('/next?')) return ready()
-        if (url === '/api/freemium/status') return json({}, 503)
         if (String(url).includes('/history?')) {
           historyReads += 1
           if (historyReads === 1) {
-            if (failure === 'network') throw new Error('technical_internal_message')
-            return json({
-              detail: failure === 'freemium_unavailable'
-                ? { reason: failure, feature, remaining: 0, limit: 0 }
-                : failure,
-            }, failure === 'server' ? 503 : 402)
+            if (failure === 'network')
+              throw new Error('technical_internal_message')
+            return json({ detail: failure }, 503)
           }
           return json({
             context: response.context,
             total: 1,
-            items: [{
-              id: 1, score: 5, xp_earned: 50, answers: {}, correct_answers: [],
-              exercise: response.exercise, text: response.exercise.text,
-            }],
+            items: [
+              {
+                id: 1,
+                score: 5,
+                xp_earned: 50,
+                answers: {},
+                correct_answers: [],
+                exercise: response.exercise,
+                text: response.exercise.text,
+              },
+            ],
           })
         }
         return json({}, 404)
@@ -963,97 +962,23 @@ describe.each([
       fireEvent.click(screen.getByRole('button', { name: 'history' }))
       await screen.findByRole('button', { name: 'retry' })
       expect(screen.queryByText('historyEmpty')).not.toBeInTheDocument()
-      if (failure === 'subscription_required') {
-        expect(screen.getByText('paywallLabel')).toBeVisible()
-        act(() => useConfigStore.setState({ stripeEnabled: false }))
-        expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
-      } else {
-        expect(screen.getByRole('alert')).toHaveTextContent(
-          failure === 'freemium_unavailable' ? 'unavailable' : 'errorLoading'
-        )
-        expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
-      }
+      expect(screen.getByRole('alert')).toHaveTextContent('errorLoading')
       expect(historyReads).toBe(1)
       fireEvent.click(screen.getByRole('button', { name: 'retry' }))
-      expect(await screen.findByRole('button', { name: 'practiceAgain' })).toBeEnabled()
+      expect(
+        await screen.findByRole('button', { name: 'practiceAgain' })
+      ).toBeEnabled()
       expect(historyReads).toBe(2)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(vi.mocked(fetch).mock.calls.some(([url]) =>
-        String(url).includes('/attempt') || String(url).includes('/generate')
-      )).toBe(false)
-    }
-  )
-
-  it.each(['language', 'session'])(
-    'ignores a delayed history retry denial after replacing its %s',
-    async (change) => {
-      useLanguageStore.setState({
-        activeLanguage: getLanguageByCode('en-GB') ?? null,
-        userLanguages: languages().languages,
-      })
-      useConfigStore.setState({ stripeEnabled: true })
-      const response = await ready().json()
-      const body = deferred<unknown>()
-      const denied = json({}, 402)
-      const decode = vi.spyOn(denied, 'json').mockReturnValue(body.promise)
-      let historyReads = 0
-      let quotaReads = 0
-      vi.mocked(fetch).mockImplementation(async (url) => {
-        if (url === '/api/languages') return json(languages())
-        if (url === '/api/freemium/status') {
-          quotaReads += 1
-          return json({}, 503)
-        }
-        if (String(url).includes('/next?')) return json(response)
-        if (String(url).includes('/history?')) {
-          historyReads += 1
-          if (historyReads === 1) return json({
-            detail: { reason: 'freemium_unavailable', feature },
-          }, 402)
-          if (historyReads === 2) return denied
-          return json({
-            context: response.context,
-            total: 1,
-            items: [{
-              id: 1, score: 5, xp_earned: 50, answers: {}, correct_answers: [],
-              exercise: { ...response.exercise, topic: 'Current history' },
-              text: response.exercise.text,
-            }],
-          })
-        }
-        return json({}, 404)
-      })
-      render(<Page />)
-      await screen.findByText(/Fresh exercise/)
-      fireEvent.click(screen.getByRole('button', { name: 'history' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'retry' }))
-      await waitFor(() => expect(decode).toHaveBeenCalledOnce())
-      act(() => {
-        if (change === 'session') {
-          useAuthStore.getState().startSession('replacement')
-        } else {
-          response.context = { study_plan_id: 9, target_language: 'es-ES', level: 'A1' }
-          response.exercise.target_language = 'es-ES'
-          useLanguageStore.setState({
-            activeLanguage: getLanguageByCode('es-ES') ?? null,
-            userLanguages: [{
-              target_language: 'es-ES', is_active: true, progress: null, plan: plan(9),
-            }],
-          })
-        }
-      })
-      await screen.findByText(/Fresh exercise/)
-      fireEvent.click(screen.getByRole('button', { name: 'history' }))
-      await screen.findByText('Current history')
-      const readsBefore = quotaReads
-      await act(async () => body.resolve({
-        detail: { reason: 'freemium_exhausted', feature, remaining: 0, limit: 0 },
-      }))
-      expect(screen.getByText('Current history')).toBeVisible()
-      expect(screen.getByRole('button', { name: 'practiceAgain' })).toBeEnabled()
-      expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'retry' })).not.toBeInTheDocument()
-      expect(quotaReads).toBe(readsBefore)
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([url]) =>
+              String(url).includes('/attempt') ||
+              String(url).includes('/generate')
+          )
+      ).toBe(false)
     }
   )
 
@@ -1073,265 +998,11 @@ describe.each([
     answerExercise()
     fireEvent.click(screen.getByRole('button', { name: 'submit' }))
     expect(await screen.findByText('errorSubmit')).toBeVisible()
-    expect(screen.queryByText('technical_internal_message')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('technical_internal_message')
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
   })
-
-  it.each(['freemium_exhausted', 'freemium_unavailable'])(
-    'preserves answers and history access after %s with no retry loop',
-    async (reason) => {
-      useLanguageStore.setState({
-        activeLanguage: getLanguageByCode('en-GB') ?? null,
-        userLanguages: languages().languages,
-      })
-      useConfigStore.setState({ stripeEnabled: true })
-      useFreemiumStore.setState({ status: null, loaded: true, lastFetch: Date.now() })
-      vi.mocked(fetch).mockImplementation(async (url) => {
-        if (String(url).startsWith(`/api/${feature}/next?`)) return ready()
-        if (url === `/api/${feature}/attempt`)
-          return json({ detail: { reason, feature, remaining: 0, limit: 3 } }, 402)
-        if (url === '/api/freemium/status') return json({}, 503)
-        return json({})
-      })
-      render(<Page />)
-      await screen.findByText(/Fresh exercise/)
-      answerExercise()
-      fireEvent.click(screen.getByRole('button', { name: 'submit' }))
-      if (reason === 'freemium_exhausted') {
-        expect(await screen.findByText(
-          feature === 'reading' ? 'paywallReadingTitle' : 'paywallListeningTitle'
-        )).toBeVisible()
-        expect(screen.getByRole('button', { name: 'submit' })).toBeDisabled()
-        expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/freemium/status')).toHaveLength(1)
-      } else {
-        expect(await screen.findByText('unavailable')).toBeVisible()
-        expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: 'submit' })).toBeEnabled()
-      }
-      for (let index = 0; index < 5; index += 1) {
-        expect(screen.getByRole('radio', { name: new RegExp(`Answer ${index}`) }))
-          .toBeChecked()
-      }
-      expect(screen.getByRole('button', { name: 'history' })).toBeEnabled()
-      expect(screen.queryByText('resultsLabel')).not.toBeInTheDocument()
-      expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === `/api/${feature}/attempt`)).toHaveLength(1)
-      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/next?'))).toHaveLength(1)
-    }
-  )
-
-  it.each(['freemium_exhausted', 'freemium_unavailable'])(
-    'routes %s generation admission without another POST',
-    async (reason) => {
-      useLanguageStore.setState({
-        activeLanguage: getLanguageByCode('en-GB') ?? null,
-        userLanguages: languages().languages,
-      })
-      useConfigStore.setState({ stripeEnabled: true })
-      useFreemiumStore.setState({ status: null, loaded: true, lastFetch: Date.now() })
-      vi.mocked(fetch).mockImplementation(async (url) => {
-        if (String(url).includes('/next?'))
-          return json({
-            available: false,
-            exercise: null,
-            context: { study_plan_id: 8, target_language: 'en-GB', level: 'A1' },
-            generation_status: 'idle',
-          })
-        if (String(url).includes('/generate?'))
-          return json({ detail: { reason, feature } }, 402)
-        if (url === '/api/freemium/status') return json({}, 503)
-        return json({})
-      })
-      render(<Page />)
-      fireEvent.click(await screen.findByRole('button', { name: 'generate' }))
-      if (reason === 'freemium_exhausted')
-        expect(await screen.findByText('paywallLabel')).toBeVisible()
-      else {
-        expect(await screen.findByText('unavailable')).toBeVisible()
-        expect(screen.queryByText('paywallLabel')).not.toBeInTheDocument()
-      }
-      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/generate?'))).toHaveLength(1)
-    }
-  )
-
-  it.each([
-    'during-switch',
-    'after-switch',
-    'unmount',
-    'new-session',
-    'new-session-failure',
-    'network',
-    'server-error',
-    'invalid-body',
-    'overlapping-refresh',
-  ])(
-    'settles global quota independently of the exercise presentation (%s)',
-    async (scenario) => {
-      useLanguageStore.setState({
-        activeLanguage: getLanguageByCode('en-GB') ?? null,
-        userLanguages: languages().languages,
-      })
-      useConfigStore.setState({ stripeEnabled: true })
-      const initialRemaining = [
-        'after-switch',
-        'invalid-body',
-        'overlapping-refresh',
-      ].includes(scenario)
-        ? 2
-        : 1
-      const quota = {
-        trial_active: false,
-        trial_ends_at: null,
-        chat_remaining: 5,
-        chat_limit: 5,
-        lessons_remaining: 5,
-        lessons_limit: 5,
-        listening_remaining: initialRemaining,
-        listening_limit: 5,
-        reading_remaining: initialRemaining,
-        reading_limit: 5,
-        games_remaining: 3,
-        games_limit: 3,
-        voice_remaining_seconds: 300,
-        voice_limit_seconds: 300,
-      }
-      useFreemiumStore.setState({
-        status: quota,
-        loaded: true,
-        lastFetch: Date.now(),
-      })
-      const quotaKey =
-        feature === 'reading' ? 'reading_remaining' : 'listening_remaining'
-      const transport = deferred<Response>()
-      const switchResponse = deferred<Response>()
-      const result = {
-        score: 5,
-        xp_earned: 50,
-        text: 'Transcript',
-        correct_answers: Array.from({ length: 5 }, (_, index) => ({
-          index,
-          correct: 'A',
-        })),
-      }
-      const attempts: RequestInit[] = []
-      vi.mocked(fetch).mockImplementation(async (url, options) => {
-        if (url === `/api/${feature}/attempt`) {
-          attempts.push(options!)
-          const response = await transport.promise
-          if (scenario === 'network' || scenario === 'new-session-failure')
-            throw new TypeError('Lost response')
-          return response
-        }
-        if (url === '/api/languages/active') return switchResponse.promise
-        if (url === '/api/languages')
-          return json({
-            languages: [
-              { ...languages(9).languages[0], target_language: 'de-DE' },
-            ],
-          })
-        if (url === '/api/freemium/status')
-          return json({ ...quota, [quotaKey]: initialRemaining - 1 })
-        if (String(url).startsWith('/api/reviews')) return json({})
-        const body = await ready().json()
-        if (useLanguageStore.getState().activeLanguage?.code === 'de-DE') {
-          body.context = {
-            study_plan_id: 9,
-            target_language: 'de-DE',
-            level: 'A1',
-          }
-          body.exercise = {
-            ...body.exercise,
-            id: 43,
-            topic: 'Replacement exercise',
-            target_language: 'de-DE',
-          }
-        }
-        return json(body)
-      })
-      const { unmount } = render(<Page />)
-      await screen.findByText(/Fresh exercise/)
-      answerExercise()
-      fireEvent.click(screen.getByRole('button', { name: 'submit' }))
-      await waitFor(() => expect(attempts).toHaveLength(1))
-      if (scenario === 'unmount') unmount()
-      else if (scenario.startsWith('new-session')) {
-        act(() => {
-          useAuthStore.getState().startSession('another-user')
-          useFreemiumStore.setState({
-            status: { ...quota, [quotaKey]: 5 },
-            loaded: true,
-            lastFetch: Date.now(),
-          })
-        })
-      } else {
-        let switching!: Promise<boolean>
-        act(() => {
-          switching = useLanguageStore.getState().switchLanguage('de-DE')
-        })
-        if (scenario === 'during-switch') {
-          await act(async () => transport.resolve(json(result)))
-          expect(useFreemiumStore.getState().status?.[quotaKey]).toBe(0)
-          expect(screen.queryByText('resultsLabel')).not.toBeInTheDocument()
-        }
-        await act(async () => {
-          switchResponse.resolve(json({}))
-          expect(await switching).toBe(true)
-        })
-        expect(useLanguageStore.getState().activeLanguage?.code).toBe('de-DE')
-        if (feature === 'listening' && scenario === 'during-switch') {
-          expect(
-            await screen.findByText('paywallListeningTitle')
-          ).toBeInTheDocument()
-          expect(
-            screen.getByRole('button', { name: 'submit' })
-          ).toBeDisabled()
-        } else {
-          await screen.findByText(/Replacement exercise/)
-        }
-      }
-      expect(attempts[0].signal?.aborted).not.toBe(true)
-      if (scenario === 'overlapping-refresh') {
-        await act(async () => useFreemiumStore.getState().fetchStatus(true))
-        expect(useFreemiumStore.getState().status?.[quotaKey]).toBe(1)
-      }
-      if (scenario !== 'during-switch')
-        await act(async () =>
-          transport.resolve(
-            scenario === 'invalid-body'
-              ? new Response('invalid json')
-              : json(result, scenario === 'server-error' ? 503 : 200)
-          )
-        )
-      const expectedQuota = scenario.startsWith('new-session')
-        ? 5
-        : initialRemaining - 1
-      await waitFor(() =>
-        expect(useFreemiumStore.getState().status?.[quotaKey]).toBe(
-          expectedQuota
-        )
-      )
-      expect(screen.queryByText('resultsLabel')).not.toBeInTheDocument()
-      expect(screen.queryByText('errorSubmit')).not.toBeInTheDocument()
-      expect(attempts).toHaveLength(1)
-      expect(JSON.parse(String(attempts[0].body)).answers).toEqual({
-        0: 'A',
-        1: 'A',
-        2: 'A',
-        3: 'A',
-        4: 'A',
-      })
-      expect(
-        vi
-          .mocked(fetch)
-          .mock.calls.filter(([url]) => url === '/api/freemium/status')
-      ).toHaveLength(
-        scenario === 'overlapping-refresh'
-          ? 2
-          : scenario === 'network' || scenario === 'server-error'
-            ? 1
-            : 0
-      )
-    }
-  )
 
   it.each([
     { replay: false, status: 422, timing: 'during' },
@@ -1349,27 +1020,7 @@ describe.each([
         activeLanguage: getLanguageByCode('en-GB') ?? null,
         userLanguages: languages().languages,
       })
-      useConfigStore.setState({ stripeEnabled: true })
-      useFreemiumStore.setState({
-        loaded: true,
-        lastFetch: Date.now(),
-        status: {
-          trial_active: false,
-          trial_ends_at: null,
-          chat_remaining: 5,
-          chat_limit: 5,
-          lessons_remaining: 5,
-          lessons_limit: 5,
-          listening_remaining: 5,
-          listening_limit: 5,
-          reading_remaining: 5,
-          reading_limit: 5,
-          games_remaining: 3,
-          games_limit: 3,
-          voice_remaining_seconds: 300,
-          voice_limit_seconds: 300,
-        },
-      })
+      useConfigStore.setState({})
       const exercise = await ready().json()
       const switchResponse = deferred<Response>()
       const attemptBody = deferred<unknown>()
@@ -1425,25 +1076,19 @@ describe.each([
       act(() => {
         switching = useLanguageStore.getState().switchLanguage('es-ES')
       })
-      expect(
-        screen.getByRole('button', { name: 'checking' })
-      ).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'checking' })).toBeDisabled()
       expect(attemptSignal?.aborted).not.toBe(true)
       if (timing === 'during') {
         await act(async () => attemptBody.resolve(result))
         expect(screen.queryByText('resultsLabel')).not.toBeInTheDocument()
-        expect(
-          screen.getByRole('button', { name: 'checking' })
-        ).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'checking' })).toBeDisabled()
       }
       await act(async () => {
         switchResponse.resolve(json({ detail: 'Rejected' }, status))
         expect(await switching).toBe(false)
       })
       if (timing === 'after') {
-        expect(
-          screen.getByRole('button', { name: 'checking' })
-        ).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'checking' })).toBeDisabled()
         fireEvent.click(screen.getByRole('button', { name: 'checking' }))
         expect(persisted).toBe(1)
         await act(async () => attemptBody.resolve(result))
@@ -1462,11 +1107,6 @@ describe.each([
         context: exercise.context,
         answers: { 0: 'A', 1: 'A', 2: 'A', 3: 'A', 4: 'A' },
       })
-      expect(
-        useFreemiumStore.getState().status?.[
-          feature === 'reading' ? 'reading_remaining' : 'listening_remaining'
-        ]
-      ).toBe(4)
       expect(lookups()).toHaveLength(1)
       await waitFor(() => expect(useLoadingStore.getState().count).toBe(0))
     }
@@ -1963,90 +1603,6 @@ describe.each([
     }
   )
 
-  it.each(['missing', 'invalidated'])(
-    'recovers %s context with an exhausted quota without enabling generation',
-    async (contextState) => {
-      useConfigStore.setState({ stripeEnabled: true })
-      useAuthStore.setState({
-        user: {
-          id: 1,
-          username: 'learner',
-          displayName: 'Learner',
-          role: 'user',
-          conversation_max_duration: 300,
-          conversation_inactivity_timeout: 60,
-          subscription_status: 'none',
-        },
-      })
-      useFreemiumStore.setState({
-        loaded: true,
-        lastFetch: Date.now(),
-        status: {
-          trial_active: false,
-          trial_ends_at: null,
-          chat_remaining: 0,
-          chat_limit: 5,
-          lessons_remaining: 0,
-          lessons_limit: 5,
-          listening_remaining: 0,
-          listening_limit: 5,
-          reading_remaining: 0,
-          reading_limit: 5,
-          games_remaining: 3,
-          games_limit: 3,
-          voice_remaining_seconds: 0,
-          voice_limit_seconds: 300,
-        },
-      })
-      if (contextState === 'invalidated') {
-        useLanguageStore.setState({
-          activeLanguage: getLanguageByCode('en-GB') ?? null,
-          userLanguages: languages(7).languages,
-          needsRefresh: true,
-        })
-      }
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(json({}, 502))
-        .mockResolvedValueOnce(json(languages()))
-        .mockResolvedValueOnce(
-          json({
-            available: false,
-            exercise: null,
-            context: {
-              study_plan_id: 8,
-              target_language: 'en-GB',
-              level: 'A1',
-            },
-            generation_status: 'idle',
-          })
-        )
-
-      render(<Page />)
-      expect(await screen.findByText('unavailable')).toBeInTheDocument()
-      expect(screen.getByText('paywallLabel')).toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'generate' })
-      ).not.toBeInTheDocument()
-      expect(lookups()).toHaveLength(0)
-
-      fireEvent.click(screen.getByRole('button', { name: 'retry' }))
-      await waitFor(assertFreshLookup)
-      expect(await screen.findByText('paywallLabel')).toBeInTheDocument()
-      expect(screen.queryByText('unavailable')).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'retry' })
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'generate' })
-      ).not.toBeInTheDocument()
-      expect(
-        vi
-          .mocked(fetch)
-          .mock.calls.some(([, options]) => options?.method === 'POST')
-      ).toBe(false)
-    }
-  )
-
   it('bounds a pending language request and offers recovery', async () => {
     vi.useFakeTimers()
     vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
@@ -2121,69 +1677,57 @@ describe.each([
     }
   )
 
-  it.each([false, true])(
-    'uses the new plan after retaking Assessment (voice offer: %s)',
-    async (voiceOffer) => {
-      useLanguageStore.setState({
-        activeLanguage: getLanguageByCode('en-GB') ?? null,
-        userLanguages: [
-          {
-            target_language: 'en-GB',
-            is_active: true,
-            plan: plan(7, 'B1'),
-            progress: null,
-          },
-        ],
-      })
-      let finishSummary: (response: Response) => void = () => {}
-      const summary = new Promise<Response>((resolve) => {
-        finishSummary = resolve
-      })
-      vi.mocked(fetch).mockImplementation(async (url) => {
-        if (url === '/api/study-plan/current')
-          return json({ cefr_level: 'B1', created_at: '2026-01-01' })
-        if (String(url).startsWith('/api/assessment/bank'))
-          return json({ questions: [] })
-        if (url === '/api/assessment/complete')
-          return json({
-            plan_id: 8,
-            cefr_level: 'A1',
-            voice_trial: voiceOffer
-              ? { available: true, token: 'trial', duration_seconds: 300 }
-              : { available: false },
-          })
-        if (url === '/api/languages') return summary
-        return ready()
-      })
+  it('uses the new plan after retaking Assessment', async () => {
+    useLanguageStore.setState({
+      activeLanguage: getLanguageByCode('en-GB') ?? null,
+      userLanguages: [
+        {
+          target_language: 'en-GB',
+          is_active: true,
+          plan: plan(7, 'B1'),
+          progress: null,
+        },
+      ],
+    })
+    let finishSummary: (response: Response) => void = () => {}
+    const summary = new Promise<Response>((resolve) => {
+      finishSummary = resolve
+    })
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/study-plan/current')
+        return json({ cefr_level: 'B1', created_at: '2026-01-01' })
+      if (String(url).startsWith('/api/assessment/bank'))
+        return json({ questions: [] })
+      if (url === '/api/assessment/complete')
+        return json({ plan_id: 8, cefr_level: 'A1' })
+      if (url === '/api/languages') return summary
+      return ready()
+    })
 
-      const assessment = render(<AssessmentPage />)
-      fireEvent.click(await screen.findByRole('button', { name: 'retake' }))
-      fireEvent.click(screen.getByRole('button', { name: /beginnerOption/ }))
-      fireEvent.click(screen.getByRole('button', { name: /startMyPlan/ }))
-      await waitFor(() =>
-        expect(useLanguageStore.getState().needsRefresh).toBe(true)
-      )
-      expect(push).not.toHaveBeenCalled()
-      expect(screen.queryByText('voiceTrialTitle')).not.toBeInTheDocument()
-      await act(async () => {
-        finishSummary(json(languages()))
-      })
-      if (voiceOffer)
-        expect(await screen.findByText('voiceTrialTitle')).toBeInTheDocument()
-      else await waitFor(() => expect(push).toHaveBeenCalledWith('/plan'))
-      expect(useLanguageStore.getState().userLanguages[0].plan?.id).toBe(8)
-      assessment.unmount()
+    const assessment = render(<AssessmentPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'retake' }))
+    fireEvent.click(screen.getByRole('button', { name: /beginnerOption/ }))
+    fireEvent.click(screen.getByRole('button', { name: /startMyPlan/ }))
+    await waitFor(() =>
+      expect(useLanguageStore.getState().needsRefresh).toBe(true)
+    )
+    expect(push).not.toHaveBeenCalled()
+    await act(async () => {
+      finishSummary(json(languages()))
+    })
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/plan'))
+    expect(useLanguageStore.getState().userLanguages[0].plan?.id).toBe(8)
+    assessment.unmount()
 
-      // Navigation preserves the same Zustand store, as the app layout does.
-      render(<Page />)
-      await waitFor(assertFreshLookup)
-      expect(await screen.findByText(/Fresh exercise/)).toBeInTheDocument()
-      await waitFor(() =>
-        expect(screen.queryByRole('status')).not.toBeInTheDocument()
-      )
-      expect(screen.queryByText('contextChanged')).not.toBeInTheDocument()
-    }
-  )
+    // Navigation preserves the same Zustand store, as the app layout does.
+    render(<Page />)
+    await waitFor(assertFreshLookup)
+    expect(await screen.findByText(/Fresh exercise/)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    )
+    expect(screen.queryByText('contextChanged')).not.toBeInTheDocument()
+  })
 
   it('recovers a failed summary refresh after Assessment without re-creating the plan', async () => {
     useLanguageStore.setState({

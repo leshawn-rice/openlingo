@@ -16,7 +16,7 @@ Open <http://localhost:8000/blender/lingu-lighting-preview.html>. Stop the serve
 
 ## Controls
 
-- **Dark / Light** switches between FreeLingo's dark and light background colors.
+- **Dark / Light** switches between OpenLingo's dark and light background colors.
 - The sliders adjust hemisphere, key, and fill light intensity, as well as exposure.
 - The color pickers change the light colors.
 - Choose an animation from the menu and click **Play animation** to preview it.

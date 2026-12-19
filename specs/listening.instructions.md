@@ -1,6 +1,6 @@
 ---
-description: "Current-state specification for AI-generated Listening exercises: shared exercise pool, audio generation and storage, attempts, scoring, replay, history, freemium access, and frontend behavior."
-applyTo: "backend/app/models/listening.py, backend/app/schemas/listening.py, backend/app/services/listening_service.py, backend/app/routers/listening.py, backend/app/services/prompts/comprehension.py, frontend/src/app/(app)/listening/**, frontend/src/components/ui/exercise-generation-loading.tsx, frontend/src/components/ui/exercise-audio-player.tsx, frontend/src/components/ui/WordTooltip.tsx, frontend/src/components/ui/pagination.tsx, frontend/src/store/freemium.ts, messages/*.json"
+description: "Current-state specification for AI-generated Listening exercises: shared exercise pool, audio generation and storage, attempts, scoring, replay, history, and frontend behavior."
+applyTo: "backend/app/models/listening.py, backend/app/schemas/listening.py, backend/app/services/listening_service.py, backend/app/routers/listening.py, backend/app/services/prompts/comprehension.py, frontend/src/app/(app)/listening/**, frontend/src/components/ui/exercise-generation-loading.tsx, frontend/src/components/ui/exercise-audio-player.tsx, frontend/src/components/ui/WordTooltip.tsx, frontend/src/components/ui/pagination.tsx, messages/*.json"
 ---
 
 # Listening
@@ -118,7 +118,7 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `GET /api/listening/next`
 
 - Rate limit: `60/minute`.
-- Access: freemium read-only policy.
+- Access: authenticated user.
 - Returns immediately, including while a generation is active.
 - Available response includes metadata, duration, questions, and options.
 - It never includes the transcript or correct answers.
@@ -132,7 +132,7 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `POST /api/listening/generate`
 
 - Rate limit: `5/minute`.
-- Access: freemium consuming-feature policy, without consuming quota at generation time.
+- Access: authenticated user; maintenance-gated.
 - Optional `voice` query parameter selects a logical cloud voice; local Kokoro ignores it and uses its configured voice.
 - OpenAI and Gemini accept only `female` or `male`; an invalid supplied voice, including an actual
   provider voice name, returns `400` before background generation. Omission uses the backend default.
@@ -144,7 +144,7 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `GET /api/listening/audio/{exercise_id}`
 
 - Rate limit: `60/minute`.
-- Access: freemium read-only policy.
+- Access: authenticated user.
 - Requires the exercise language to match the active plan language.
 - Reconstructs the path from configured storage, the integer exercise ID, and the allowlisted `.mp3`
   or `.wav` extension recorded in `audio_path`; it never uses the database value as an arbitrary path.
@@ -157,7 +157,7 @@ Changing the active context in another tab stops the stale operation and prompts
 ### `POST /api/listening/attempt`
 
 - Rate limit: `20/minute`.
-- Access: freemium consuming-feature policy.
+- Access: authenticated user; maintenance-gated.
 - Accepts `exercise_id`, an answer dictionary, optional `replay`, and required
   `context: {study_plan_id, target_language, level}` captured when loading the exercise or history.
 - Resolves the authenticated user's active plan independently and compares all context fields before
@@ -188,7 +188,7 @@ without regeneration. Structural checks validate the quote, not pedagogical trut
 ### `GET /api/listening/history`
 
 - Rate limit: `60/minute`.
-- Access: freemium read-only policy.
+- Access: authenticated user.
 - Defaults to `skip=0` and `limit=10`; the backend caps `limit` at 50.
 - Filters by user and the active plan's target language.
 - Returns newest attempts first with exercise metadata, submitted answers, transcript, score, XP,
@@ -213,34 +213,19 @@ A normal submission:
 4. Increments `play_count`.
 5. Records daily activity and credits XP through `update_daily_progress()` for that plan.
 6. Commits the attempt and progress together.
-7. Records freemium Listening use on a best-effort basis.
 
 Attempt persistence, reward keys, and daily-progress credit share one transaction. Zero-score attempts
-also record activity. Freemium usage is recorded
-afterward and does not roll back a successful attempt if Redis fails.
+also record activity.
 
 With `replay=true`, duplicate protection is skipped, a new history row is stored, score is calculated,
 and XP is 5 once per exercise/plan/UTC day if a prior-day attempt exists in that plan, otherwise zero.
-Replay still increments `play_count`, records activity, and consumes one freemium Listening
-use after a successful submission.
+Replay still increments `play_count` and records activity.
 
 The submission service captures `completed_at` once before awaiting database work. Its UTC date is
 reused for prior-day eligibility, reward source key, ledger date, and daily progress. Crossing midnight
 while waiting on queries or locks cannot move that attempt's credit or reopen the same day's reward.
 
-## Freemium and maintenance
-
-When Stripe is disabled, Listening is unrestricted by subscription or freemium quota. With Stripe
-enabled:
-
-- active/trialing subscribers and users in the no-card freemium trial have unrestricted access;
-- other users share the weekly Listening quota configured by `FREEMIUM_LISTENING_WEEKLY` in
-  `backend/app/core/config.py` across all target languages and study plans;
-- generation and attempt endpoints require remaining quota;
-- next, audio, and history remain readable after quota exhaustion when the configured quota is
-  greater than zero;
-- a configured quota of zero blocks the feature for free users;
-- access rejection uses HTTP `402`, not `403`.
+## Maintenance
 
 Maintenance mode blocks Listening for non-admin users with HTTP `503`.
 
@@ -252,7 +237,7 @@ The Listening page keeps transient state locally. Its states are `loading`, `idl
 - Exercise lookup, generation, and answer submission use the shared client contracts in
   `architecture-frontend.instructions.md` (Shared comprehension client). Language-switch recovery
   belongs to `multi-language.instructions.md`.
-- Idle state offers generation, history, quota information, or an inline paywall.
+- Idle state offers generation and history.
 - No-plan presentation uses the shared banner and confirmation rules in
   `architecture-frontend.instructions.md` (Shared comprehension client).
 - Generating state adds a delay warning after 15 seconds.
@@ -260,10 +245,6 @@ The Listening page keeps transient state locally. Its states are `loading`, `idl
 - The activity and history show the exercise type in the interface language. The backend stores and
   returns the same `exercise_type` code (for example `dialogue`) in every locale.
 - Submission becomes available when every received question index has an answer.
-- Quota exhaustion disables submission and adds an inline paywall while retaining the loaded exercise,
-  audio player, answers, and replay state. Confirmed access recovery restores manual submission without
-  replacing the exercise. Temporary quota-service unavailability shows a localized retryable error;
-  the shared classification/recovery contract lives in `architecture-frontend.instructions.md`.
 - Results reveal transcript, correct answers, score, and XP, with audio playback alongside the transcript.
 - Each corrected question offers optional native-language explanation with a source quote; loading and
   manual retry remain local to the help control and never resubmit the attempt.
@@ -289,7 +270,7 @@ Target-language text uses `TargetLanguageText` and the active language's script-
 ## Related specifications
 
 - `multi-language.instructions.md` — plan isolation and target-language behavior.
-- `subscriptions-freemium.instructions.md` — subscription and quota rules.
+- `quotas-maintenance.instructions.md` — quota and maintenance rules.
 - `api-endpoints.instructions.md` — complete endpoint inventory.
-- `services.instructions.md` — LLM, TTS, progress, and freemium services.
+- `services.instructions.md` — LLM, TTS, and progress services.
 - `database-models.instructions.md` — complete model definitions.

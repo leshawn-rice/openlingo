@@ -213,20 +213,16 @@ async def test_attempt_rejects_context_changed_after_loading(
         )
         assert switched.status_code == 200
 
-    with patch(
-        "app.services.freemium_service.maybe_record_freemium_usage", new_callable=AsyncMock
-    ) as quota:
-        response = await client.post(
-            f"/api/{feature}/attempt",
-            headers=headers,
-            json={
-                "exercise_id": exercise.id,
-                "answers": {str(i): "A" for i in range(5)},
-                "replay": replay,
-                "context": context,
-            },
-        )
-        quota.assert_not_awaited()
+    response = await client.post(
+        f"/api/{feature}/attempt",
+        headers=headers,
+        json={
+            "exercise_id": exercise.id,
+            "answers": {str(i): "A" for i in range(5)},
+            "replay": replay,
+            "context": context,
+        },
+    )
     assert response.status_code == 409
     assert response.json()["detail"] == "study_context_changed"
     attempt_model = ReadingAttempt if feature == "reading" else ListeningAttempt

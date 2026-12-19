@@ -55,7 +55,7 @@ afterEach(() => {
 describe('Authenticated FAQ', () => {
   it('groups every question once and links the new activities to their pages', () => {
     useAuthStore.setState({ user: { ...user, role: 'admin' } })
-    useConfigStore.setState({ loaded: true, stripeEnabled: true })
+    useConfigStore.setState({ loaded: true })
     showFAQ()
 
     expect(
@@ -66,7 +66,6 @@ describe('Authenticated FAQ', () => {
       messages.faq.sectionGettingStarted,
       messages.faq.sectionPractice,
       messages.faq.sectionLingu,
-      messages.faq.sectionSubscription,
       messages.faq.sectionAccount,
       messages.faq.sectionAdmin,
     ])
@@ -106,9 +105,6 @@ describe('Authenticated FAQ', () => {
       [messages.faq.q_memories, '/settings/account#memories'],
       [messages.faq.q_voice, '/settings/studies#conversation'],
       [messages.faq.q_uiLanguage, '/settings/preferences#interface'],
-      [messages.faq.q_quotas, '/settings/studies#usage'],
-      [messages.faq.q_plans, '/settings/plan'],
-      [messages.faq.q_cancelSubscription, '/settings/plan'],
     ]) {
       fireEvent.click(screen.getByRole('button', { name: question }))
       expect(
@@ -126,42 +122,6 @@ describe('Authenticated FAQ', () => {
         .getAllByRole('link')
         .map((link) => link.getAttribute('href'))
     ).toEqual(['/settings/account', '/settings/preferences#native-language'])
-  })
-
-  it('waits for enabled billing configuration without moving the open answer', () => {
-    useConfigStore.setState({ stripeEnabled: true, loaded: false })
-    showFAQ()
-    expect(
-      screen.queryByRole('heading', { name: messages.faq.sectionSubscription })
-    ).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: messages.faq.q_plans })
-    ).toBeNull()
-
-    const profile = screen.getByRole('button', {
-      name: messages.faq.q_password,
-    })
-    fireEvent.click(profile)
-    const answer = screen.getByRole('region', { name: messages.faq.q_password })
-    act(() => useConfigStore.setState({ loaded: true }))
-    expect(
-      screen.getByRole('heading', { name: messages.faq.sectionSubscription })
-    ).toBeVisible()
-    expect(profile).toHaveAttribute('aria-expanded', 'true')
-    expect(answer).toBeVisible()
-
-    act(() => useConfigStore.setState({ stripeEnabled: false }))
-    expect(
-      screen.queryByRole('heading', { name: messages.faq.sectionSubscription })
-    ).toBeNull()
-    for (const name of [
-      messages.faq.q_plans,
-      messages.faq.q_quotas,
-      messages.faq.q_cancelSubscription,
-    ]) {
-      expect(screen.queryByRole('button', { name })).toBeNull()
-    }
-    expect(answer).toBeVisible()
   })
 
   it('shows administration questions only to administrators', () => {

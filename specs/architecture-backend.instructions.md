@@ -52,8 +52,8 @@ autoflush: SQLAlchemy 2.1 flushes pending ORM changes before both ORM and Core/t
 executions. Acquire transaction locks before making changes that depend on them; do not rely on a
 text query bypassing autoflush.
 
-Authentication dependencies decode access tokens, load active users, enforce roles and subscription
-or maintenance policy, and resolve active plans. Authorization-sensitive routers must not trust IDs,
+Authentication dependencies decode access tokens, load active users, enforce roles and maintenance
+policy, and resolve active plans. Authorization-sensitive routers must not trust IDs,
 language codes, or access flags supplied by the frontend without verifying persisted ownership.
 
 `app_logger.py` is a small wrapper around Python standard logging; it is not a structlog integration.
@@ -99,8 +99,8 @@ replace that requirement under the current application integration.
 ### Services
 
 Services own reusable domain and provider behavior. The deterministic Study Plan Generator is separate
-from the LLM-backed Lesson Generator. The backend is the only gateway to LLM, TTS, STT, email, Stripe,
-RevenueCat, Redis, and database operations exposed to the frontend.
+from the LLM-backed Lesson Generator. The backend is the only gateway to LLM, TTS, STT, email, Redis,
+and database operations exposed to the frontend.
 
 Provider adapters normalize contracts and errors, but HTTP mapping remains feature-specific at router
 boundaries. Detailed interfaces live in `services.instructions.md` and the relevant domain specs.
@@ -133,16 +133,7 @@ lock before the card lock; receipt lookup follows card locking. Preserve this lo
 those flows. Detailed reward and idempotency contracts belong to `learning-resources.instructions.md`
 and `platform.instructions.md`.
 
-RevenueCat synchronization uses the existing global account subscription fields. It locks affected
-user rows in ascending order and commits webhook receipts, snapshots, and activation quotas together.
-Stripe remains the web payment integration; when RevenueCat is enabled only RevenueCat reconciliation
-updates shared paid-access state. Stripe webhook receipts commit with account changes; Stripe-only
-handlers read current provider state under the user lock instead of applying event snapshots.
-`stripe_checkout_service.py` persists Checkout reservations before external creation, reacquires the
-user lock after committing, and uses frozen parameters and idempotency keys to recover uncertain writes.
-Customer creation has its own preliminary reservation; its ID commits before session preparation.
-The same lock serializes reservation replacement across workers. Configuration and reconciliation rules are owned by
-`subscriptions-freemium.instructions.md`.
+Per-user quotas and maintenance mode are owned by `quotas-maintenance.instructions.md`.
 
 `testing.instructions.md` owns validation commands and the limits of SQLite and PostgreSQL checks.
 Offline migration SQL checks do not execute a database upgrade.

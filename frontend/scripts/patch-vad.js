@@ -17,29 +17,29 @@ const patches = [
       ],
       [
         '                    if (this.options.audioContext) {',
-        `                    if (this._freelingoDestroyRequested) return;
+        `                    if (this._openlingoDestroyRequested) return;
                     if (this.options.audioContext) {`,
       ],
       [
         '                    this._mediaStreamAudioSourceNode = new MediaStreamAudioSourceNode(this._audioContext, {',
-        `                    if (this._freelingoDestroyRequested) return;
+        `                    if (this._openlingoDestroyRequested) return;
                     this._mediaStreamAudioSourceNode = new MediaStreamAudioSourceNode(this._audioContext, {`,
       ],
       [
         '                    this._stream = await this.options.resumeStream(stream);',
         `                    this._stream = await this.options.resumeStream(stream);
-                    if (this._freelingoDestroyRequested) return;`,
+                    if (this._openlingoDestroyRequested) return;`,
       ],
       [
         '        this.pause = async () => {',
         `        this.start = () => {
-            if (this._freelingoDestroyRequested) return Promise.resolve();
-            if (!this._freelingoStartPromise) {
-                this._freelingoStartPromise = start().finally(() => {
-                    this._freelingoStartPromise = null;
+            if (this._openlingoDestroyRequested) return Promise.resolve();
+            if (!this._openlingoStartPromise) {
+                this._openlingoStartPromise = start().finally(() => {
+                    this._openlingoStartPromise = null;
                 });
             }
-            return this._freelingoStartPromise;
+            return this._openlingoStartPromise;
         };
         this.pause = async () => {`,
       ],
@@ -60,11 +60,11 @@ const patches = [
             }
         };`,
         `        this.destroy = () => {
-            if (!this._freelingoDestroyPromise) {
-                this._freelingoDestroyRequested = true;
-                this._freelingoDestroyPromise = (async () => {
+            if (!this._openlingoDestroyPromise) {
+                this._openlingoDestroyRequested = true;
+                this._openlingoDestroyPromise = (async () => {
                     // A pending start/resume must finish acquiring resources before disposal.
-                    await this._freelingoStartPromise?.catch(() => {});
+                    await this._openlingoStartPromise?.catch(() => {});
                     logging_1.log.debug("destroy called");
                     this.initializationState = "destroyed";
                     try {
@@ -96,7 +96,7 @@ const patches = [
                     }
                 })();
             }
-            return this._freelingoDestroyPromise;
+            return this._openlingoDestroyPromise;
         };`,
       ],
     ],

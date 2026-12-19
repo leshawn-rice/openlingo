@@ -14,7 +14,7 @@ It requires an owned active study plan; the plan supplies the target language an
 
 This specification owns the catalog, discovery interface, scenario context, and learning flow.
 `voice-conversation.instructions.md` owns microphone startup, speech, transport, persistence, and
-session lifecycle. `subscriptions-freemium.instructions.md` owns access and quota accounting;
+session lifecycle. `quotas-maintenance.instructions.md` owns access and quota accounting;
 `api-endpoints.instructions.md` owns wire-level fields and errors.
 
 ## Canonical catalog
@@ -68,12 +68,11 @@ minutes with zero or interrupt an already admitted session.
 ## Source resolution
 
 The voice authentication payload carries `situation_id` and `situation_study_plan_id` together.
-This source is mutually exclusive with lesson practice, Grammar Practice, and the post-assessment
-voice demo, including conflicting fields explicitly sent as null. An active no-card freemium trial
-remains an ordinary access entitlement.
+This source is mutually exclusive with lesson practice and Grammar Practice, including conflicting
+fields explicitly sent as null.
 
 The backend resolves the canonical situation and verifies the supplied active plan belongs to the
-authenticated learner before quota consumption. Plan and language-track ownership must agree, and
+authenticated learner before the session starts. Plan and language-track ownership must agree, and
 their persisted target languages must match a supported canonical code. The plan must be active in
 its owning track; the track need not be the currently selected language. The persisted plan determines language, CEFR level,
 and provenance; client target language, free-form context, and conversation identity cannot replace
@@ -120,13 +119,8 @@ stop within the existing voice limits. Shared tutor and native-language-help pol
 
 ## Access and usage
 
-Loading or filtering the catalog and voice warmup do not consume an attempt. Starting a situation requires its
-feature allowance as well as ordinary voice access and general conversation limits.
-The Situations allowance is global across study languages and is recorded once per normal session
-admission, not per turn or completed objective. Admission does not guarantee a successful greeting or
-first audio. `FREEMIUM_SITUATIONS_WEEKLY` in `backend/app/core/config.py` sets the weekly
-start allowance; reset, exemptions, and status fields are defined in
-`subscriptions-freemium.instructions.md`.
+Starting a situation has no separate allowance; it uses ordinary voice access and the general
+conversation limits in `quotas-maintenance.instructions.md`.
 
 Voice duration, session/minute/token limits, maintenance, transcript persistence, and rewards follow
 the existing voice contract. Resolving a role-play objective creates no separate completion record,
