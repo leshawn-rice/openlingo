@@ -57,3 +57,8 @@ dist/
 .coverage.*
 coverage.xml
 htmlcov/
+
+
+# Workspace settings
+.claude/
+.vscode/

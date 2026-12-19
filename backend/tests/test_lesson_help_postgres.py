@@ -206,7 +206,7 @@ async def test_completion_commits_while_provider_waits_and_survives_help_persist
                 request=Request({"type": "http", "method": "POST", "headers": []}),
                 lesson_id=lesson_id,
                 current_user=user,
-                redis=mock_redis,
+                # redis=mock_redis, # no redis param in complete_lesson
                 db=db,
             )
             assert lesson.is_completed
